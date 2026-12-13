@@ -97,7 +97,8 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
 .list{overflow-anchor:none;overscroll-behavior:contain;contain:strict}
 #track{position:relative;flex:none;width:100%}
 .trade{position:absolute;top:0;left:0;height:72px;contain:layout paint}
-.trade .identifier{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.trade .tag{white-space:nowrap;font-size:11px;padding:2px 5px}
+.trade .identifier{font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .trade:focus-visible{outline-offset:-3px}
 @media(max-width:800px){
   .list{height:74px;contain:layout paint;overflow-y:hidden}
@@ -117,7 +118,7 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
     </div>
     <label class="search"><input id="query" type="search" aria-label="开仓日期或序号" placeholder="开仓日期或序号"></label>
   </div>
-  <div class="row caption"><span>方向 / 序号</span><span>收益 (USDT)</span></div>
+  <div class="row caption"><span>方向 · 杠杆 / 序号</span><span>收益 (USDT)</span></div>
   <div class="list" id="trades"><div id="track"></div></div>
 </aside>
 <section>
@@ -350,6 +351,10 @@ function formatProfit(node,value) {
 function showDirection(node,row) {
   node.className = 'tag ' + (row.side === '多' ? 'up' : 'down');
   node.textContent = '做' + row.side;
+  if (Number.isFinite(row.leverage) && row.leverage>0) {
+    node.textContent += ' '+row.leverage+'×';
+    node.title = '交割单杠杆倍数 '+row.leverage+'×';
+  }
 }
 const list = $('trades');
 const track = $('track');
@@ -391,6 +396,7 @@ function createTradeButton(row,index) {
   identifier.className = 'identifier';
   const prefix = trigger.value===allSymbol ? row.symbol.split('-')[0]+' ' : '';
   identifier.textContent = prefix+'#'+row.id;
+  identifier.title = identifier.textContent;
   button.append(side,identifier,profit,detail);
   button.onclick = () => {
     selected = row;
