@@ -32,7 +32,8 @@ input[type=search]{cursor:text;padding-left:36px}
 .trade{width:100%;border:0;border-top:1px solid #25292f;border-radius:0;padding:12px 17px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 9px;text-align:left}
 button:hover{background:#252a30}
 .trade[aria-current=true]{background:#232c23;box-shadow:inset 3px 0 var(--lime)}
-.trade small{grid-column:1/4;font-size:12px;letter-spacing:.3px}
+.trade small{grid-column:1/4;display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;white-space:nowrap}
+.trade .holding{color:#c1c9d2;font-size:11px}
 .trade strong{font-size:14px;font-weight:600}
 .tag{padding:2px 7px;border-radius:5px;font-size:12px;font-weight:600}
 .up{color:var(--green)}.down{color:var(--red)}.tag.up{background:#1b3732}.tag.down{background:#3c272e}
@@ -100,7 +101,7 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
 .trade:focus-visible{outline-offset:-3px}
 @media(max-width:800px){
   .list{height:74px;contain:layout paint;overflow-y:hidden}
-  .trade{width:218px;height:64px}
+  .trade{width:244px;height:64px}
 }
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
@@ -338,6 +339,18 @@ let filteredRows = [];
 let itemSize = 72;
 let renderFrame = 0;
 
+function holdingTime(row) {
+  const seconds = (toUtc(row.end)-toUtc(row.start))/1000;
+  if (seconds === 0) return '同分钟';
+  const hours = Math.floor(seconds/3600);
+  const minutes = Math.floor(seconds/60)%60;
+  const parts = [];
+  if (hours) parts.push(hours+'小时');
+  if (minutes) parts.push(minutes+(hours?'分':'分钟'));
+  if (seconds%60) parts.push(seconds%60+'秒');
+  return parts.join('');
+}
+
 function createTradeButton(row,index) {
   const button = document.createElement('button');
   button.className = 'trade';
@@ -350,7 +363,10 @@ function createTradeButton(row,index) {
   const profit = document.createElement('strong');
   formatProfit(profit,row.pnl);
   const detail = document.createElement('small');
-  detail.textContent = row.start.slice(0,16).replace('T',' ');
+  const holding = document.createElement('span');
+  holding.className = 'holding';
+  holding.textContent = row.start===row.end ? '同分钟开平' : '持 '+holdingTime(row);
+  detail.append(row.start.slice(0,16).replace('T',' '),holding);
   const identifier = document.createElement('span');
   identifier.className = 'identifier';
   const prefix = trigger.value===allSymbol ? row.symbol.split('-')[0]+' ' : '';
@@ -396,7 +412,7 @@ function layoutList(index=0) {
   cancelAnimationFrame(renderFrame);
   visibleButtons.clear();
   track.replaceChildren();
-  itemSize = narrow.matches ? 218 : 72;
+  itemSize = narrow.matches ? 244 : 72;
   const length = filteredRows.length*itemSize+'px';
   track.style.width = narrow.matches ? length : '100%';
   track.style.height = narrow.matches ? '64px' : length;
@@ -498,8 +514,7 @@ async function load(focus='entry') {
     label.textContent = event.action+'均价 ↗';
     label.style.color = event.color;
   }
-  const minutes = Math.floor((toUtc(row.end)-toUtc(row.start))/60000);
-  $('duration').textContent = (minutes>=60 ? Math.floor(minutes/60)+'小时 ' : '') + minutes%60+'分钟';
+  $('duration').textContent = holdingTime(row);
   for (const [id,value,stamp] of [['entry',row.open,row.start],['exit',row.close,row.end]]) {
     $(id).querySelector('b').textContent = price(value);
     $(id).querySelector('small').textContent = stamp.replace('T',' ');
