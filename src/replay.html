@@ -104,6 +104,14 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
   .list{height:74px;contain:layout paint;overflow-y:hidden}
   .trade{width:244px;height:64px}
 }
+
+.minimum{grid-column:1/-1;display:flex;align-items:center;gap:9px;color:#c4cad1;font-size:13px}
+#minMinutes{flex:1;min-width:0;width:70px;height:34px;padding:0 9px;background:#101216;border:1px solid #31353d;cursor:text}
+#clearMinutes{padding:4px;color:var(--lime);font-size:12px}
+#clearMinutes:disabled{color:var(--muted);opacity:.6;cursor:default}
+section.empty{position:relative}
+section.empty>*{visibility:hidden}
+section.empty::after{content:"没有符合条件的交易，请调整筛选条件";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
@@ -117,6 +125,12 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
       <div id="options"></div>
     </div>
     <label class="search"><input id="query" type="search" aria-label="开仓日期或序号" placeholder="开仓日期或序号"></label>
+    <div class="minimum">
+      <label for="minMinutes">最短持仓</label>
+      <input type="number" min="0" step="1" inputmode="numeric" id="minMinutes" placeholder="不限" aria-label="最短持仓（分钟）">
+      <span>分钟</span>
+      <button id="clearMinutes" disabled>清除</button>
+    </div>
   </div>
   <div class="row caption"><span>方向 · 杠杆 / 序号</span><span>收益 (USDT)</span></div>
   <div class="list" id="trades"><div id="track"></div></div>
@@ -364,8 +378,10 @@ let filteredRows = [];
 let itemSize = 72;
 let renderFrame = 0;
 
+const durationMs = new Map(trades.map(row=>[row,toUtc(row.end)-toUtc(row.start)]));
+let minimumMs = 0;
 function holdingTime(row) {
-  const seconds = (toUtc(row.end)-toUtc(row.start))/1000;
+  const seconds = durationMs.get(row)/1000;
   if (seconds === 0) return '同分钟';
   const hours = Math.floor(seconds/3600);
   const minutes = Math.floor(seconds/60)%60;
@@ -460,12 +476,21 @@ list.addEventListener('keydown',event=>{
 function refreshList(reset=false) {
   const query = $('query').value.trim();
   const rows = rowsFor(trigger.value);
-  filteredRows = query ? rows.filter(row =>
-    query.includes('-') ? row.start.startsWith(query) : String(row.id) === query) : rows;
+  const minutes = $('minMinutes');
+  minimumMs = Math.max(0,minutes.valueAsNumber || 0)*60000;
+  $('clearMinutes').disabled = !minutes.value && !minutes.validity.badInput;
+  filteredRows = rows.filter(row => {
+    if (durationMs.get(row)<minimumMs) return false;
+    if (!query) return true;
+    return query.includes('-') ? row.start.startsWith(query) : String(row.id) === query;
+  });
+  document.querySelector('section').classList.toggle('empty',!filteredRows.length);
   $('matching').textContent = filteredRows.length ? filteredRows.length.toLocaleString()+' 笔' : '没有匹配的记录';
   if (reset && filteredRows.length && !filteredRows.includes(selected)) {
     selected = filteredRows[0];
     load();
+  } else if (reset && filteredRows.length && $('neighbors').checked) {
+    draw(false);
   }
   layoutList();
 }
@@ -649,7 +674,7 @@ function draw(fit=true) {
   const stamps = new Set(candles.map(candle => candle[0]));
   const active = eventsFor(selected);
   const neighbors = $('neighbors').checked ? grouped.get(selected.symbol)
-    .filter(row => row !== selected).flatMap(eventsFor) : [];
+    .filter(row => row !== selected && durationMs.get(row)>=minimumMs).flatMap(eventsFor) : [];
   plottedMarks = [...active,...neighbors].filter(mark => stamps.has(mark.at)).sort((a,b) => a.at-b.at);
   if (candles !== renderedCandles) {
     const minimum = Math.min(...candles.map(candle => candle[3]),selected.open,selected.close);
@@ -694,6 +719,15 @@ chart.subscribeCrosshairMove(param => {
 });
 
 $('query').oninput = () => refreshList(true);
+$('minMinutes').oninput = () => {
+  if ($('minMinutes').valueAsNumber<0) $('minMinutes').value='0';
+  refreshList(true);
+};
+$('clearMinutes').onclick = () => {
+  $('minMinutes').value='';
+  refreshList(true);
+  $('minMinutes').focus();
+};
 $('neighbors').onchange = () => draw();
 $('entry').onclick = () => load();
 $('exit').onclick = () => load('exit');
