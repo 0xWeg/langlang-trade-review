@@ -126,6 +126,10 @@ section.empty>*{visibility:hidden}
 section.empty::after{content:"没有符合条件的交易，请调整筛选条件";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 #alignment{padding:0 20px 10px;color:#f1c995;font-size:12px}
 #alignment:empty{display:none}
+#alignment.warning{margin:2px 18px 12px;padding:10px 13px;background:#30271c;border:1px solid #684e2c;border-radius:8px;line-height:1.65;white-space:pre-line}
+#alignment.warning::first-line{font-weight:700;color:#ffd28a}
+#alignment.severe{background:#321f23;color:#fac0c1;border-color:#753a41}
+#alignment.severe::first-line{color:#ff989e}
 #resume{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;background:#222b21;color:var(--lime);border-color:#3b4b33}
 #resume:hover:enabled{background:#303e29}
 #resume:disabled{color:var(--muted);background:transparent;border-color:var(--line);cursor:default}
@@ -339,19 +343,43 @@ function candleColor(stamp) {
   if (stamp===entry.at) return entry.color;
   if (stamp===exit.at) return exit.color;
 }
+// Only suppress distant price annotations. Never move an event to a different candle.
+const distantPriceGap = .05;
+function candleGap(value,candle) {
+  const edge = Math.max(candle[3],Math.min(candle[2],value));
+  return (value-edge)/edge;
+}
 function showAlignment() {
-  const {entry,exit} = currentView;
+  const node = $('alignment');
+  const {entry,exit,market} = currentView;
   const messages = [];
-  if (entry.at===exit.at && candles.some(c=>c[0]===entry.at)) {
-    messages.push('开平仓在同一根紫色 K 线上');
-  }
+  let maxGap = 0;
   for (const mark of [entry,exit]) {
     const c = candles.find(row=>row[0]===mark.at);
-    if (c && (mark.value<c[3] || mark.value>c[2])) {
-      messages.push(mark.action+'均价超出该根 K 线范围（'+price(c[3])+'–'+price(c[2])+'）');
-    }
+    if (!c) continue;
+    const gap = candleGap(mark.value,c);
+    if (Math.abs(gap)<1e-10) continue;
+    maxGap = Math.max(maxGap,Math.abs(gap));
+    const percent = (Math.abs(gap)*100).toFixed(2);
+    messages.push(mark.action+'均价 '+price(mark.value)+(gap>0?' 高于最高价 ':' 低于最低价 ')+
+      price(gap>0?c[2]:c[3])+'（'+(percent==='0.00'?'<0.01':percent)+'%）');
   }
-  $('alignment').textContent=messages.join(' · ');
+  const severe = maxGap>distantPriceGap;
+  if (messages.length && maxGap<.001) {
+    node.className = '';
+    node.textContent = '均价略超出对应 K 线范围 · '+messages.join(' · ');
+    return;
+  }
+  node.className = messages.length ? (severe?'warning severe':'warning') : '';
+  if (messages.length) {
+    const reference = market!==markets[0] && !market.archive;
+    const reason = reference ? '当前为参考行情，跨市场价格可能不同。' :
+      '请核对原表时间和均价，分批成交也可能造成偏差。';
+    node.textContent = '⚠ 均价与对应 K 线不符，原始记录或解析可能存在问题\n'+
+      messages.join(' · ')+'\n'+reason+(severe?' 偏差超过 5% 的标记仅高亮时间，原均价见上方。':'');
+  } else {
+    node.textContent = entry.at===exit.at && candles.some(c=>c[0]===entry.at) ? '开平仓在同一根紫色 K 线上' : '';
+  }
 }
 const highlightRenderer = {
   draw(target) {
@@ -379,7 +407,7 @@ function paintLabels({context:ctx,mediaSize}) {
   ctx.font='bold 12px "Microsoft YaHei",sans-serif';
   ctx.textAlign='center';
   ctx.textBaseline='middle';
-  const points = plottedMarks.filter(mark=>mark.id===selected.id).map(mark=>({
+  const points = plottedMarks.filter(mark=>mark.id===selected.id && !mark.timeOnly).map(mark=>({
     mark,
     x:chart.timeScale().timeToCoordinate(mark.at/1000),
     y:series.priceToCoordinate(mark.value)
@@ -946,7 +974,7 @@ series.applyOptions({
     const info = original();
     if (!info?.priceRange) return info;
     const visible = chart.timeScale().getVisibleRange();
-    const values = plottedMarks.filter(mark => !visible || (mark.at/1000 >= visible.from && mark.at/1000 <= visible.to))
+    const values = plottedMarks.filter(mark => !mark.timeOnly && (!visible || (mark.at/1000 >= visible.from && mark.at/1000 <= visible.to)))
       .map(mark => mark.value);
     return {...info,priceRange:{
       minValue:Math.min(info.priceRange.minValue,...values),
@@ -955,18 +983,22 @@ series.applyOptions({
   }
 });
 function draw(fit=true) {
-  const stamps = new Set(candles.map(candle => candle[0]));
+  const byTime = new Map(candles.map(candle => [candle[0],candle]));
   const active = eventsFor(selected);
   const neighbors = $('neighbors').checked ? grouped.get(selected.symbol)
     .filter(row => row !== selected && matchesThresholds(row)).flatMap(eventsFor) : [];
-  plottedMarks = [...active,...neighbors].filter(mark => stamps.has(mark.at)).sort((a,b) => a.at-b.at);
+  plottedMarks = [...active,...neighbors].filter(mark => {
+    const candle = byTime.get(mark.at);
+    if (!candle) return false;
+    mark.timeOnly = Math.abs(candleGap(mark.value,candle))>distantPriceGap;
+    return !mark.timeOnly || mark.id===selected.id;
+  }).sort((a,b) => a.at-b.at);
   if (candles !== renderedCandles) {
     const minimum = Math.min(...candles.map(candle => candle[3]),selected.open,selected.close);
     const precision = Math.min(12,Math.max(2,4-Math.floor(Math.log10(minimum))));
     series.applyOptions({priceFormat:{type:'price',precision,minMove:10**-precision}});
     const data = [];
     if (candles.length) {
-      const byTime = new Map(candles.map(candle => [candle[0],candle]));
       for (let stamp = currentView.left; stamp < currentView.right; stamp += currentView.step) {
         const candle = byTime.get(stamp);
         const item = {time:stamp/1000};
@@ -1005,7 +1037,7 @@ chart.subscribeCrosshairMove(param => {
   tooltip.textContent = time(param.time*1000) + ' ｜ 开 ' + price(candle.open) + '  高 ' + price(candle.high) +
     '  低 ' + price(candle.low) + '  收 ' + price(candle.close);
   const events = plottedMarks.filter(mark => mark.at === param.time*1000);
-  if (events.length) tooltip.textContent += ' ｜ ' + events.map(mark => '#' + mark.id + ' ' + mark.action + ' @ ' + price(mark.value)).join('，');
+  if (events.length) tooltip.textContent += ' ｜ ' + events.map(mark => '#' + mark.id + ' ' + mark.action + (mark.timeOnly?' ⚠ 原表均价 ':' @ ') + price(mark.value)).join('，');
   tooltip.style.display='block';
 });
 
