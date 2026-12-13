@@ -92,6 +92,16 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
   :is(.list,#options)::-webkit-scrollbar-thumb:hover{background-color:#747e89}
 }
 @media(max-width:800px){#symbol{height:39px;padding:0 9px;font-size:12px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.list{overflow-anchor:none;overscroll-behavior:contain;contain:strict}
+#track{position:relative;flex:none;width:100%}
+.trade{position:absolute;top:0;left:0;height:72px;contain:layout paint}
+.trade .identifier{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.trade:focus-visible{outline-offset:-3px}
+@media(max-width:800px){
+  .list{height:74px;contain:layout paint;overflow-y:hidden}
+  .trade{width:218px;height:64px}
+}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
@@ -107,7 +117,7 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
     <label class="search"><input id="query" type="search" aria-label="开仓日期或序号" placeholder="开仓日期或序号"></label>
   </div>
   <div class="row caption"><span>方向 / 序号</span><span>收益 (USDT)</span></div>
-  <div class="list" id="trades"></div>
+  <div class="list" id="trades"><div id="track"></div></div>
 </aside>
 <section>
   <div class="row heading">
@@ -179,7 +189,6 @@ function renderOptions() {
       chooseSymbol(symbol);
       $('query').value='';
       refreshList(true);
-      $('trades').scrollLeft=0;
     };
     (symbol===allSymbol ? $('allOption') : options).append(button);
   }
@@ -245,7 +254,8 @@ let plottedMarks = [];
 let request;
 let fillTimer;
 const cache = new Map();
-const price = n => n.toLocaleString('en-US',{maximumFractionDigits:12});
+const priceFormat = new Intl.NumberFormat('en-US',{maximumFractionDigits:12});
+const price = n => priceFormat.format(n);
 const beijingOffset = 8*3600000;
 const time = n => new Date(n + beijingOffset).toISOString().slice(0,16).replace('T',' ');
 const toUtc = value => Date.parse(value + '+08:00');
@@ -320,40 +330,102 @@ function showDirection(node,row) {
   node.className = 'tag ' + (row.side === '多' ? 'up' : 'down');
   node.textContent = '做' + row.side;
 }
+const list = $('trades');
+const track = $('track');
+const narrow = matchMedia('(max-width:800px)');
+const visibleButtons = new Map();
+let filteredRows = [];
+let itemSize = 72;
+let renderFrame = 0;
+
+function createTradeButton(row,index) {
+  const button = document.createElement('button');
+  button.className = 'trade';
+  button.dataset.index = index;
+  button.setAttribute('aria-current',String(row === selected));
+  const axis = narrow.matches ? 'X' : 'Y';
+  button.style.transform = 'translate'+axis+'('+index*itemSize+'px)';
+  const side = document.createElement('span');
+  showDirection(side,row);
+  const profit = document.createElement('strong');
+  formatProfit(profit,row.pnl);
+  const detail = document.createElement('small');
+  detail.textContent = row.start.slice(0,16).replace('T',' ');
+  const identifier = document.createElement('span');
+  identifier.className = 'identifier';
+  const prefix = trigger.value===allSymbol ? row.symbol.split('-')[0]+' ' : '';
+  identifier.textContent = prefix+'#'+row.id;
+  button.append(side,identifier,profit,detail);
+  button.onclick = () => {
+    selected = row;
+    list.querySelector('[aria-current="true"]')?.setAttribute('aria-current','false');
+    button.setAttribute('aria-current','true');
+    load();
+  };
+  return button;
+}
+
+function renderWindow() {
+  renderFrame = 0;
+  const offset = narrow.matches ? list.scrollLeft : list.scrollTop;
+  const viewport = narrow.matches ? list.clientWidth : list.clientHeight;
+  const buffer = 8;
+  const first = Math.max(0,Math.floor(offset/itemSize)-buffer);
+  const end = Math.min(filteredRows.length,Math.ceil((offset+viewport)/itemSize)+buffer);
+  for (const [index,button] of visibleButtons) {
+    if (index<first || index>=end) {
+      button.remove();
+      visibleButtons.delete(index);
+    }
+  }
+  let next = null;
+  for (let index=end-1; index>=first; index--) {
+    let button = visibleButtons.get(index);
+    if (!button) {
+      button = createTradeButton(filteredRows[index],index);
+      visibleButtons.set(index,button);
+      track.insertBefore(button,next);
+    }
+    next = button;
+  }
+}
+function scheduleList() {
+  if (!renderFrame) renderFrame = requestAnimationFrame(renderWindow);
+}
+function layoutList(index=0) {
+  cancelAnimationFrame(renderFrame);
+  visibleButtons.clear();
+  track.replaceChildren();
+  itemSize = narrow.matches ? 218 : 72;
+  const length = filteredRows.length*itemSize+'px';
+  track.style.width = narrow.matches ? length : '100%';
+  track.style.height = narrow.matches ? '64px' : length;
+  list.scrollTo(narrow.matches ? index*itemSize : 0,narrow.matches ? 0 : index*itemSize);
+  renderWindow();
+}
+list.addEventListener('scroll',scheduleList,{passive:true});
+new ResizeObserver(scheduleList).observe(list);
+narrow.addEventListener('change',()=>layoutList(filteredRows.indexOf(selected)<0 ? 0 : filteredRows.indexOf(selected)));
+list.addEventListener('keydown',event=>{
+  const index = Number(event.target.dataset.index);
+  if (!Number.isInteger(index)) return;
+  const keys = narrow.matches ? ['ArrowLeft','ArrowRight'] : ['ArrowUp','ArrowDown'];
+  if (!keys.includes(event.key)) return;
+  event.preventDefault();
+  const next = index+(event.key===keys[0] ? -1 : 1);
+  visibleButtons.get(next)?.focus();
+});
 function refreshList(reset=false) {
   const query = $('query').value.trim();
-  const rows = rowsFor(trigger.value).filter(row =>
-    !query || (query.includes('-') ? row.start.startsWith(query) : String(row.id) === query));
-  $('matching').textContent = rows.length ? rows.length.toLocaleString() + ' 笔' : '没有匹配的记录';
-  const list = $('trades');
-  const scroll = list.scrollTop;
-  if (reset && rows.length && !rows.includes(selected)) {
-    selected = rows[0];
+  const rows = rowsFor(trigger.value);
+  filteredRows = query ? rows.filter(row =>
+    query.includes('-') ? row.start.startsWith(query) : String(row.id) === query) : rows;
+  $('matching').textContent = filteredRows.length ? filteredRows.length.toLocaleString()+' 笔' : '没有匹配的记录';
+  if (reset && filteredRows.length && !filteredRows.includes(selected)) {
+    selected = filteredRows[0];
     load();
   }
-  const fragment = document.createDocumentFragment();
-  for (const row of rows) {
-    const button = document.createElement('button');
-    button.className = 'trade';
-    button.setAttribute('aria-current', String(row === selected));
-    const side = document.createElement('span');
-    showDirection(side,row);
-    const profit = document.createElement('strong');
-    formatProfit(profit,row.pnl);
-    const detail = document.createElement('small');
-    detail.textContent = row.start.slice(0,16).replace('T',' ');
-    const prefix = trigger.value===allSymbol ? row.symbol.split('-')[0]+' ' : '';
-    button.append(side,prefix+'#'+row.id,profit,detail);
-    button.onclick = () => {
-      selected = row;
-      list.querySelector('[aria-current="true"]')?.setAttribute('aria-current','false');
-      button.setAttribute('aria-current','true');
-      load();
-    };
-    fragment.append(button);
-  }
-  list.replaceChildren(fragment);
-  list.scrollTop = reset ? 0 : scroll;
+  layoutList();
 }
 function eventsFor(row) {
   return [
