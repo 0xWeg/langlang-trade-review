@@ -106,12 +106,17 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
 }
 
 .minimum{grid-column:1/-1;display:flex;align-items:center;gap:9px;color:#c4cad1;font-size:13px}
-#minMinutes{flex:1;min-width:0;width:70px;height:34px;padding:0 9px;background:#101216;border:1px solid #31353d;cursor:text}
-#clearMinutes{padding:4px;color:var(--lime);font-size:12px}
-#clearMinutes:disabled{color:var(--muted);opacity:.6;cursor:default}
+#minMinutes,#amount{flex:1;min-width:0;width:70px;height:34px;padding:0 9px;background:#101216;border:1px solid #31353d;cursor:text}
+.minimum button{padding:4px;color:var(--lime);font-size:12px}
+.minimum button:disabled{color:var(--muted);opacity:.6;cursor:default}
 section.empty{position:relative}
 section.empty>*{visibility:hidden}
 section.empty::after{content:"没有符合条件的交易，请调整筛选条件";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+#pnlMode{width:83px;height:34px;padding:0 4px;font-size:12px;font-weight:600}
+#pnlMode option{color:var(--text,#edf1f5)}
+.amount-filter{gap:6px;font-size:12px}
+#amount{padding:0 5px;appearance:textfield}
+#amount::-webkit-inner-spin-button{appearance:none}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
@@ -130,6 +135,15 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
       <input type="number" min="0" step="1" inputmode="numeric" id="minMinutes" placeholder="不限" aria-label="最短持仓（分钟）">
       <span>分钟</span>
       <button id="clearMinutes" disabled>清除</button>
+    </div>
+    <div class="minimum amount-filter">
+      <select id="pnlMode" aria-label="盈亏筛选方向" class="up">
+        <option value="profit">盈利大于</option>
+        <option value="loss">亏损大于</option>
+      </select>
+      <input type="number" min="0" step="any" inputmode="decimal" id="amount" placeholder="不限" aria-label="盈亏金额（USDT）">
+      <span>USDT</span>
+      <button id="clearAmount" aria-label="清除盈亏金额" disabled>清除</button>
     </div>
   </div>
   <div class="row caption"><span>方向 · 杠杆 / 序号</span><span>收益 (USDT)</span></div>
@@ -380,6 +394,14 @@ let renderFrame = 0;
 
 const durationMs = new Map(trades.map(row=>[row,toUtc(row.end)-toUtc(row.start)]));
 let minimumMs = 0;
+let amountThreshold = null;
+let lossMode = false;
+function matchesThresholds(row) {
+  if (durationMs.get(row)<minimumMs) return false;
+  if (amountThreshold===null) return true;
+  if (!Number.isFinite(row.pnl)) return false;
+  return (lossMode ? -row.pnl : row.pnl)>amountThreshold;
+}
 function holdingTime(row) {
   const seconds = durationMs.get(row)/1000;
   if (seconds === 0) return '同分钟';
@@ -479,8 +501,13 @@ function refreshList(reset=false) {
   const minutes = $('minMinutes');
   minimumMs = Math.max(0,minutes.valueAsNumber || 0)*60000;
   $('clearMinutes').disabled = !minutes.value && !minutes.validity.badInput;
+  const amount = $('amount');
+  amountThreshold = Number.isFinite(amount.valueAsNumber) ? Math.abs(amount.valueAsNumber) : null;
+  lossMode = $('pnlMode').value==='loss';
+  $('pnlMode').className = lossMode ? 'down' : 'up';
+  $('clearAmount').disabled = !amount.value && !amount.validity.badInput;
   filteredRows = rows.filter(row => {
-    if (durationMs.get(row)<minimumMs) return false;
+    if (!matchesThresholds(row)) return false;
     if (!query) return true;
     return query.includes('-') ? row.start.startsWith(query) : String(row.id) === query;
   });
@@ -674,7 +701,7 @@ function draw(fit=true) {
   const stamps = new Set(candles.map(candle => candle[0]));
   const active = eventsFor(selected);
   const neighbors = $('neighbors').checked ? grouped.get(selected.symbol)
-    .filter(row => row !== selected && durationMs.get(row)>=minimumMs).flatMap(eventsFor) : [];
+    .filter(row => row !== selected && matchesThresholds(row)).flatMap(eventsFor) : [];
   plottedMarks = [...active,...neighbors].filter(mark => stamps.has(mark.at)).sort((a,b) => a.at-b.at);
   if (candles !== renderedCandles) {
     const minimum = Math.min(...candles.map(candle => candle[3]),selected.open,selected.close);
@@ -719,6 +746,16 @@ chart.subscribeCrosshairMove(param => {
 });
 
 $('query').oninput = () => refreshList(true);
+$('pnlMode').onchange = () => refreshList(true);
+$('amount').oninput = () => {
+  if ($('amount').valueAsNumber<0) $('amount').value = Math.abs($('amount').valueAsNumber);
+  refreshList(true);
+};
+$('clearAmount').onclick = () => {
+  $('amount').value='';
+  refreshList(true);
+  $('amount').focus();
+};
 $('minMinutes').oninput = () => {
   if ($('minMinutes').valueAsNumber<0) $('minMinutes').value='0';
   refreshList(true);
