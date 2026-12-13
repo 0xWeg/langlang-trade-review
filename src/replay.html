@@ -147,7 +147,7 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
     <div class="row"><h2>交易记录</h2><span id="matching" aria-live="polite"></span></div>
     <button id="resume" disabled>
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>
-      上次浏览<span id="resumeTarget">暂无记录</span>
+      <span id="resumeLabel">上次浏览</span><span id="resumeTarget">暂无记录</span>
     </button>
     <button id="symbol" popovertarget="contracts" aria-label="选择合约"></button>
     <div id="contracts" popover aria-label="合约列表">
@@ -611,6 +611,7 @@ function refreshList(reset=false) {
     draw(false);
   }
   layoutList();
+  updateResume();
 }
 function eventsFor(row) {
   return [
@@ -794,27 +795,28 @@ function describeCandles(view) {
 }
 const historyKey = 'langlang-trade-review:last:v1';
 let previousVisit = null;
-let activeVisit = {row:selected,bar,focus:'entry'};
+// Keep the page-open snapshot separate from the visit saved for next time.
 try {
   const saved = JSON.parse(localStorage.getItem(historyKey));
   const row = saved && trades.find(t=>t.id===saved.id && t.symbol===saved.symbol && t.start===saved.start);
   if (row && Object.hasOwn(steps,saved.bar)) {
     previousVisit = {row,bar:saved.bar,focus:saved.focus==='exit'?'exit':'entry'};
   }
-} catch { /* In private mode, keep navigation in memory. */ }
-function updateResume() {
+} catch { /* Storage may be unavailable. */ }
+function updateResume(focus=focusedSide) {
   const button = $('resume');
   button.disabled = !previousVisit;
   if (!previousVisit) return;
   const {row,bar:period} = previousVisit;
+  const restored = selected===row && bar===period && focus===previousVisit.focus && filteredRows.includes(row);
+  button.disabled = restored;
+  $('resumeLabel').textContent = restored ? '已恢复' : '上次浏览';
   const label = document.querySelector('[data-bar="'+period+'"]').textContent;
   $('resumeTarget').textContent = row.symbol.split('-')[0]+' #'+row.id+' · '+label;
-  button.title = '跳转到 '+row.symbol+' · '+row.start.replace('T',' ')+' · '+label;
+  button.title = (restored ? '已恢复 ' : '跳转到 ')+row.symbol+' · '+row.start.replace('T',' ')+' · '+label;
 }
 function rememberVisit(focus) {
-  if (activeVisit.row!==selected) previousVisit = activeVisit;
-  activeVisit = {row:selected,bar,focus};
-  updateResume();
+  updateResume(focus);
   const {id,symbol,start} = selected;
   try { localStorage.setItem(historyKey,JSON.stringify({id,symbol,start,bar,focus})); } catch {}
 }
@@ -1096,7 +1098,6 @@ for (const button of document.querySelectorAll('[data-bar]')) {
     load(focusedSide);
   };
 }
-updateResume();
 refreshList();
 load('entry',true);
 </script>
