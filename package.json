@@ -1,0 +1,6 @@
+{
+  "name": "langlang-trade-review",
+  "private": true,
+  "scripts": { "build": "node src/build.mjs" },
+  "dependencies": { "lightweight-charts": "5.2.0" }
+}

@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浪浪交易复盘</title>
+<style>
+:root{color-scheme:dark;--surface:#16191e;--line:#2a2e35;--muted:#9aA2ae;--lime:#c0ef79;--green:#53d9af;--red:#ff8189;--open:#ffcd75;--close:#99baff}
+*{box-sizing:border-box}
+body{margin:0;background:#0e1013;color:#f0f2f5;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.tools,.identity,.periods,.legend,.nav,.logo{display:flex;align-items:center;gap:12px}
+header,.row,.tools,.legend{justify-content:space-between}
+header{height:68px;padding:0 2.3vw;border-bottom:1px solid var(--line);background:#131519}
+h1,h2,p{margin:0}h1{font-size:19px;letter-spacing:1px}h2{font-size:16px}
+.logo{gap:4px;height:32px;transform:skew(-15deg);margin-right:4px}
+.logo i{background:var(--lime);width:5px;height:17px;border-radius:2px}
+.logo i:nth-child(2){height:29px}.logo i:nth-child(3){height:22px}
+#coverage,.muted,#matching,.legend,footer,.caption,small{color:var(--muted);font-size:12px}
+.workspace{max-width:1900px;margin:auto;padding:20px 2.3vw;display:grid;grid-template-columns:clamp(265px,22vw,345px) minmax(0,1fr);gap:18px}
+aside,section{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+aside{display:flex;flex-direction:column;min-height:0}
+.filters{padding:18px;display:grid;gap:12px}
+input,select,button{font:inherit;color:inherit;border:1px solid transparent;background:transparent;border-radius:7px;cursor:pointer}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--lime);outline-offset:-2px}
+select,input[type=search]{width:100%;height:39px;background:#101216;border:1px solid #31353d;padding:0 11px;font-size:13px}
+input[type=search]{cursor:text;padding-left:36px}
+.search{position:relative}
+.search:before,.search:after{content:"";position:absolute;pointer-events:none}
+.search:before{left:13px;top:12px;border:1.6px solid var(--muted);width:10px;height:10px;border-radius:50%}
+.search:after{width:7px;height:1.5px;background:var(--muted);transform:rotate(45deg);left:23px;top:24px}
+.caption{padding:0 18px 10px}
+.list{height:0;flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#393e45 transparent}
+.trade{width:100%;border:0;border-top:1px solid #25292f;border-radius:0;padding:12px 17px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:6px 9px;text-align:left}
+button:hover{background:#252a30}
+.trade[aria-current=true]{background:#232c23;box-shadow:inset 3px 0 var(--lime)}
+.trade small{grid-column:1/4;font-size:12px;letter-spacing:.3px}
+.trade strong{font-size:14px;font-weight:600}
+.tag{padding:2px 7px;border-radius:5px;font-size:12px;font-weight:600}
+.up{color:var(--green)}.down{color:var(--red)}.tag.up{background:#1b3732}.tag.down{background:#3c272e}
+.heading{padding:20px 24px 17px}
+#summary{font-size:23px;letter-spacing:.15px;font-weight:650}
+#number{font-size:14px;color:var(--muted)}
+#pnl{font-size:25px;font-weight:600;line-height:1.2}
+.result{text-align:right}
+.metrics{display:grid;grid-template-columns:1fr 1fr .65fr;border-top:1px solid var(--line);padding:16px 0}
+.metric{border-radius:0;display:grid;justify-items:start;gap:3px;padding:0 24px;text-align:left}
+.metric+.metric{border-left:1px solid var(--line)}
+.metric b{font-size:19px;font-weight:600}
+.metric span{font-size:12px}
+#entry span{color:var(--open)}#exit span{color:var(--close)}
+#note{padding:0 24px 10px;color:var(--muted)}
+#note:empty{display:none}
+.tools{border-block:1px solid var(--line);padding:10px 16px;flex-wrap:wrap}
+.tools button{padding:6px 10px;font-size:13px;color:#c0c6ce}
+.tools button[aria-pressed=true]{color:#18240c;background:var(--lime);font-weight:650}
+.tools button:disabled{opacity:.45}
+.periods,.nav{gap:3px;flex-wrap:wrap}
+.nav button{border-color:#323740}
+.plot{position:relative}
+@media(min-width:801px){aside{contain:size}}
+#plot{height:clamp(340px,calc(100dvh - 452px),850px)}
+#tooltip{position:absolute;display:none;pointer-events:none;z-index:3;left:10px;top:8px;max-width:95%;padding:5px 9px;background:#14181ef2;border:1px solid #363b43;border-radius:5px;font-size:12px}
+.legend{border-top:1px solid var(--line);padding:13px 18px;flex-wrap:wrap}
+.legend label{display:flex;align-items:center;gap:7px;color:#c4cad1}
+#neighbors{appearance:none;width:30px;height:17px;border-radius:12px;margin:0;background:#404651;padding:2px;border:0}
+#neighbors:before{content:"";display:block;width:13px;height:13px;border-radius:50%;background:#fff}
+#neighbors:checked{background:var(--lime)}#neighbors:checked:before{transform:translateX(13px);background:#15220b}
+.warn{color:var(--open)}
+footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margin:8px 0}a{color:#c0c7d0}
+@media(max-width:1050px){.metric{padding:0 13px}.workspace{gap:10px}.heading{padding:16px}.identity{gap:7px}#summary{font-size:19px}.tools button{padding:6px 8px}}
+@media(max-width:800px){.workspace{display:block;padding:10px}header{height:auto;padding:12px 15px;flex-wrap:wrap;gap:5px}#coverage{font-size:11px}aside{margin-bottom:10px}.filters{padding:10px;grid-template-columns:1fr 1fr;gap:8px}.filters .row{grid-column:1/3}.caption{display:none}.list{display:flex;height:auto;flex:none}.trade{min-width:181px;padding:8px 12px}.trade[aria-current=true]{box-shadow:inset 0 -3px var(--lime)}.tools{padding:8px;gap:8px}.periods{width:100%;justify-content:space-between}.periods button{padding:6px 4px;font-size:12px}.heading{padding:12px}.identity{flex-wrap:wrap}.result{flex-shrink:0}#summary,#pnl{font-size:17px}.metrics{grid-template-columns:1fr 1fr;padding:12px 0;row-gap:12px}.metric b{font-size:16px}.metric:last-child{grid-column:1/3;display:flex;align-items:center;gap:12px;border:0}.metric:last-child b{font-size:13px}.metric small{font-size:11px}.legend{gap:8px;padding:10px}#plot{height:390px}}
+#symbol{display:flex;align-items:center;gap:10px;background:#101216;border:1px solid #353a41;padding:0 14px;height:42px;font-weight:600;font-size:13px;min-width:0}
+#symbol::after{content:"";width:6px;height:6px;border:solid #adb5bf;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 2px 0 auto}
+#symbol:hover,#symbol:has(+ :popover-open){border-color:#93b968}
+#symbol:has(+ :popover-open)::after{transform:rotate(225deg);margin-top:4px}
+#contracts{position:fixed;inset:auto;margin:0;padding:8px;background:#1b1e24;border:1px solid #383e48;border-radius:12px;box-shadow:0 14px 36px #0009;color:inherit;overflow:hidden}
+#contracts .search{display:block;margin-bottom:7px}
+#options{overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}
+.contract{display:flex;align-items:center;gap:6px;width:100%;padding:0 10px;height:40px;font-size:13px;font-weight:600;margin:2px 0}
+.contract small{margin-left:auto;font-weight:400}
+.contract[aria-pressed=true]{background:#2b3729;color:var(--lime)}
+.contract[aria-pressed=true] small{color:inherit}
+.contract::after{content:"";width:12px}
+.contract[aria-pressed=true]::after{content:"✓"}
+#findSymbol:focus-visible{outline:none;border-color:#779455}
+.contract:hover{background:#333943}
+#options p{padding:14px;text-align:center;color:var(--muted)}
+.list,#options{scrollbar-width:thin;scrollbar-color:#474f59 transparent}
+@supports selector(::-webkit-scrollbar){
+  .list,#options{scrollbar-width:auto;scrollbar-color:auto}
+  :is(.list,#options)::-webkit-scrollbar{width:8px;height:8px}
+  :is(.list,#options)::-webkit-scrollbar-thumb{background:#464d57;border:2px solid transparent;background-clip:padding-box;border-radius:8px}
+  :is(.list,#options)::-webkit-scrollbar-thumb:hover{background-color:#747e89}
+}
+@media(max-width:800px){#symbol{height:39px;padding:0 9px;font-size:12px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
+<main class="workspace">
+<aside>
+  <div class="filters">
+    <div class="row"><h2>交易记录</h2><span id="matching" aria-live="polite"></span></div>
+    <button id="symbol" popovertarget="contracts" aria-label="选择合约"></button>
+    <div id="contracts" popover aria-label="合约列表">
+      <label class="search"><input type="search" id="findSymbol" placeholder="搜索合约，如 BTC" aria-label="搜索合约" autocomplete="off"></label>
+      <div id="allOption" style="padding-right:12px"></div>
+      <div id="options"></div>
+    </div>
+    <label class="search"><input id="query" type="search" aria-label="开仓日期或序号" placeholder="开仓日期或序号"></label>
+  </div>
+  <div class="row caption"><span>方向 / 序号</span><span>收益 (USDT)</span></div>
+  <div class="list" id="trades"></div>
+</aside>
+<section>
+  <div class="row heading">
+    <div class="identity"><h2 id="summary"></h2><span id="side"></span><span id="number"></span></div>
+    <div class="result"><small>本笔收益 (USDT)</small><p id="pnl"></p></div>
+  </div>
+  <div class="metrics">
+    <button id="entry" class="metric" title="定位开仓"><span>开仓均价 ↗</span><b></b><small></small></button>
+    <button id="exit" class="metric" title="定位平仓"><span>平仓均价 ↗</span><b></b><small></small></button>
+    <div class="metric"><span class="muted">持仓时长</span><b id="duration"></b><small>北京时间 UTC+8</small></div>
+  </div>
+  <p id="note"></p>
+  <div class="tools"><div class="periods" role="group" aria-label="K 线周期"><button data-bar="1m" aria-pressed="true">1 分钟</button><button data-bar="5m" aria-pressed="false">5 分钟</button><button data-bar="15m" aria-pressed="false">15 分钟</button><button data-bar="1H" aria-pressed="false">1 小时</button><button data-bar="2H" aria-pressed="false">2 小时</button><button data-bar="4H" aria-pressed="false">4 小时</button></div>
+
+    <div class="nav"><button id="older">← 更早</button><button id="newer">更晚 →</button><button id="reset-chart">适配视图</button></div>
+  </div>
+  <div class="plot"><div id="plot" role="img" aria-label="历史 K 线与开平仓标记"></div><div id="tooltip"></div></div>
+  <div class="legend"><p id="status" role="status"></p><label><input id="neighbors" type="checkbox">显示同合约其他交易</label></div>
+</section>
+</main>
+<footer><details><summary>数据来源与复盘说明</summary><p class="help">开平仓时间沿用整理表的“买入时间／卖出时间”顺序，多空沿用原表。交割单是持仓汇总，图上无法还原每次加减仓。历史行情按需从 OKX 读取。<a href="https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-candlesticks-history">OKX 历史 K 线接口</a></p>
+      <details class="help"><summary id="excluded"></summary><ul id="issues"></ul></details>
+      <p class="credits"><a href="https://www.tradingview.com/">TradingView</a> Lightweight Charts™ · <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a></p>
+    </details></footer>
+<script id="dataset" type="application/json">__DATA__</script>
+<script type="text/plain" id="chart-license">__LICENSE__</script>
+<script>__LIBRARY__</script>
+<script>
+'use strict';
+const {trades, seed, invalid, demo} = JSON.parse(document.querySelector('#dataset').textContent);
+const $ = id => document.getElementById(id);
+const steps = {'1m':60000,'5m':300000,'15m':900000,'1H':3600000,'2H':7200000,'4H':14400000};
+const actionColors = {'开多':'#53d9af','平多':'#94baff','开空':'#ff8189','平空':'#ffcd75'};
+const grouped = new Map();
+for (const trade of trades) {
+  if (!grouped.has(trade.symbol)) grouped.set(trade.symbol, []);
+  grouped.get(trade.symbol).push(trade);
+}
+const symbols = [...grouped.keys()].sort((a,b)=>a.localeCompare(b));
+const allSymbol = '全部合约';
+const chronological = [...trades].sort((a,b)=>a.start.localeCompare(b.start) || a.id-b.id);
+const rowsFor = symbol => symbol===allSymbol ? chronological : grouped.get(symbol);
+const picker = $('contracts');
+const trigger = $('symbol');
+const search = $('findSymbol');
+const options = $('options');
+function chooseSymbol(symbol) {
+  trigger.value = symbol;
+  trigger.textContent = symbol;
+  trigger.setAttribute('aria-label','选择合约，当前为 '+symbol);
+}
+chooseSymbol(allSymbol);
+function renderOptions() {
+  const term = search.value.trim().toUpperCase();
+  options.replaceChildren();
+  $('allOption').replaceChildren();
+  for (const symbol of [allSymbol,...symbols].filter(name=>name.includes(term))) {
+    const button = document.createElement('button');
+    button.className = 'contract';
+    button.textContent = symbol;
+    button.setAttribute('aria-pressed',String(symbol===trigger.value));
+    const count = document.createElement('small');
+    count.textContent = rowsFor(symbol).length.toLocaleString()+' 笔';
+    button.append(count);
+    button.onclick = () => {
+      picker.hidePopover();
+      trigger.focus({preventScroll:true});
+      if (symbol === trigger.value) return;
+      chooseSymbol(symbol);
+      $('query').value='';
+      refreshList(true);
+      $('trades').scrollLeft=0;
+    };
+    (symbol===allSymbol ? $('allOption') : options).append(button);
+  }
+  if (!options.childElementCount && !$('allOption').childElementCount) {
+    const message = document.createElement('p');
+    message.textContent = '没有匹配的合约';
+    options.append(message);
+  }
+  options.scrollTop=0;
+}
+function positionPicker() {
+  if (!picker.matches(':popover-open')) return;
+  const rect = trigger.getBoundingClientRect();
+  const width = Math.min(innerWidth-24,Math.max(rect.width,254));
+  const above = innerHeight-rect.bottom < 230 && rect.top > innerHeight-rect.bottom;
+  picker.style.width=width+'px';
+  picker.style.left=Math.max(12,Math.min(rect.left,innerWidth-width-12))+'px';
+  picker.style.top=above?'auto':rect.bottom+7+'px';
+  picker.style.bottom=above?innerHeight-rect.top+7+'px':'auto';
+  const rows = Math.max(1,Math.min(7,Math.floor(((above?rect.top:innerHeight-rect.bottom)-128)/42)));
+  options.style.maxHeight=rows*42+'px';
+}
+picker.addEventListener('beforetoggle',event=>{
+  if (event.newState==='open') {
+    search.value='';
+    renderOptions();
+  }
+});
+picker.addEventListener('toggle',event=>{
+  if (event.newState!=='open') return;
+  positionPicker();
+  search.focus({preventScroll:true});
+  const active = options.querySelector('[aria-pressed=true]');
+  if (active) options.scrollTop=active.offsetTop-options.offsetTop-1-Math.floor(options.clientHeight/84)*42;
+});
+search.oninput=renderOptions;
+picker.onkeydown=event=>{
+  if (event.key==='Enter' && event.target===search) picker.querySelector('button')?.click();
+  if (!['ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const buttons=[...picker.querySelectorAll('button')];
+  const index=buttons.indexOf(event.target);
+  if (event.key==='ArrowDown') buttons[index+1]?.focus();
+  else if (index===0) search.focus();
+  else buttons[index<0?buttons.length-1:index-1]?.focus();
+};
+window.addEventListener('resize',positionPicker);
+window.addEventListener('scroll',positionPicker);
+$('coverage').textContent = (demo ? '虚构示例 · ' : '') + chronological[0].start.slice(0,10) + ' 至 ' + chronological.at(-1).start.slice(0,10) + ' · ' + trades.length.toLocaleString() + ' 笔可标注记录 · ' + grouped.size + ' 个合约';
+$('excluded').textContent = invalid.length + ' 笔记录因时间或均价异常暂未标注';
+for (const item of invalid) {
+  const row = document.createElement('li');
+  row.textContent = '序号 ' + item.id + ' · ' + item.symbol + ' · ' + item.reason;
+  $('issues').append(row);
+}
+let selected = rowsFor(trigger.value)[0];
+let bar = '1m';
+let focusedSide = 'entry';
+let candles = [];
+let currentView;
+let plottedMarks = [];
+let request;
+let fillTimer;
+const cache = new Map();
+const price = n => n.toLocaleString('en-US',{maximumFractionDigits:12});
+const beijingOffset = 8*3600000;
+const time = n => new Date(n + beijingOffset).toISOString().slice(0,16).replace('T',' ');
+const toUtc = value => Date.parse(value + '+08:00');
+const floorBar = instant => Math.floor(instant/steps[bar])*steps[bar];
+const tv = window.LightweightCharts;
+const chart = tv.createChart($('plot'), {
+  autoSize:true,
+  layout:{background:{color:'#13161b'},textColor:'#a3b2c6',fontSize:12},
+  grid:{vertLines:{color:'#23282f'},horzLines:{color:'#23282f'}},
+  rightPriceScale:{borderColor:'#31363d',scaleMargins:{top:.18,bottom:.18}},
+  timeScale:{borderColor:'#31363d',timeVisible:true,secondsVisible:false,
+    tickMarkFormatter:(stamp,type) => {
+      const label=time(stamp*1000);
+      if(type===tv.TickMarkType.Year) return label.slice(0,4);
+      if(type===tv.TickMarkType.Month || type===tv.TickMarkType.DayOfMonth) return label.slice(5,10);
+      return label.slice(11);
+    }},
+  localization:{timeFormatter:stamp => time(stamp*1000)}
+});
+const series = chart.addSeries(tv.CandlestickSeries,{
+  upColor:'#48cfaa',downColor:'#f26e7b',wickUpColor:'#48cfaa',wickDownColor:'#f26e7b',
+  borderVisible:false,priceLineVisible:false,lastValueVisible:false
+});
+const markerPlugin = tv.createSeriesMarkers(series,[],{autoScale:true,zOrder:'top'});
+function paintLabels({context:ctx,mediaSize}) {
+  const occupied = [];
+  ctx.font='bold 12px "Microsoft YaHei",sans-serif';
+  ctx.textAlign='center';
+  ctx.textBaseline='middle';
+  for (const mark of plottedMarks) {
+    if (mark.id !== selected.id) continue;
+    const x = chart.timeScale().timeToCoordinate(mark.at/1000);
+    const y = series.priceToCoordinate(mark.value);
+    if (x == null || y == null || x < 0 || x > mediaSize.width || y < 0 || y > mediaSize.height) continue;
+    const width = Math.ceil(ctx.measureText(mark.action).width)+18;
+    const left = Math.max(2,Math.min(x-width/2,mediaSize.width-width-2));
+    const sign = mark.buy ? 1 : -1;
+    const candidates = [sign*38,-sign*38,sign*68,-sign*68];
+    const center = candidates.map(offset=>y+offset).find(c =>
+      c>13 && c<mediaSize.height-13 &&
+      !occupied.some(box => Math.abs(box.center-c)<27 && left<box.right+3 && left+width>box.left-3));
+    if (center === undefined) continue;
+    occupied.push({left,right:left+width,center});
+    ctx.strokeStyle=mark.color;
+    ctx.beginPath();
+    ctx.lineWidth=1.5;
+    ctx.moveTo(x,y);
+    ctx.lineTo(x,center);
+    ctx.stroke();
+    ctx.fillStyle=mark.color;
+    ctx.beginPath();
+    ctx.roundRect(left,center-12,width,24,5);
+    ctx.fill();
+    ctx.fillStyle='#10151a';
+    ctx.fillText(mark.action,left+width/2,center);
+  }
+}
+const labelRenderer = {draw:target => target.useMediaCoordinateSpace(paintLabels)};
+const labelView = {zOrder:()=>'top',renderer:()=>labelRenderer};
+series.attachPrimitive({paneViews:()=>[labelView]});
+const parseCandles = entries => entries.filter(row => row[8] === '1').map(row => row.slice(0,5).map(Number)).sort((a,b) => a[0]-b[0]);
+const seedCandles = parseCandles(seed);
+function showStatus(message, warn=false) {
+  $('status').textContent = message;
+  $('status').classList.toggle('warn',warn);
+}
+function formatProfit(node,value) {
+  node.className = value === null || value === 0 ? '' : value > 0 ? 'up' : 'down';
+  node.textContent = value === null ? '—' : (value > 0 ? '+' : '') + price(value);
+}
+function showDirection(node,row) {
+  node.className = 'tag ' + (row.side === '多' ? 'up' : 'down');
+  node.textContent = '做' + row.side;
+}
+function refreshList(reset=false) {
+  const query = $('query').value.trim();
+  const rows = rowsFor(trigger.value).filter(row =>
+    !query || (query.includes('-') ? row.start.startsWith(query) : String(row.id) === query));
+  $('matching').textContent = rows.length ? rows.length.toLocaleString() + ' 笔' : '没有匹配的记录';
+  const list = $('trades');
+  const scroll = list.scrollTop;
+  if (reset && rows.length && !rows.includes(selected)) {
+    selected = rows[0];
+    load();
+  }
+  const fragment = document.createDocumentFragment();
+  for (const row of rows) {
+    const button = document.createElement('button');
+    button.className = 'trade';
+    button.setAttribute('aria-current', String(row === selected));
+    const side = document.createElement('span');
+    showDirection(side,row);
+    const profit = document.createElement('strong');
+    formatProfit(profit,row.pnl);
+    const detail = document.createElement('small');
+    detail.textContent = row.start.slice(0,16).replace('T',' ');
+    const prefix = trigger.value===allSymbol ? row.symbol.split('-')[0]+' ' : '';
+    button.append(side,prefix+'#'+row.id,profit,detail);
+    button.onclick = () => {
+      selected = row;
+      list.querySelector('[aria-current="true"]')?.setAttribute('aria-current','false');
+      button.setAttribute('aria-current','true');
+      load();
+    };
+    fragment.append(button);
+  }
+  list.replaceChildren(fragment);
+  list.scrollTop = reset ? 0 : scroll;
+}
+function eventsFor(row) {
+  return [
+    {name:'开仓',at:floorBar(toUtc(row.start)),value:row.open,buy:row.side==='多'},
+    {name:'平仓',at:floorBar(toUtc(row.end)),value:row.close,buy:row.side==='空'}
+  ].map(event => {
+    const action = event.name[0]+row.side;
+    return {...event,id:row.id,action,color:actionColors[action]};
+  });
+}
+async function fetchWindow(symbol, interval, left, right, signal) {
+  const key = [symbol,interval,left,right].join('|');
+  if (cache.has(key)) return cache.get(key);
+  const limit = Math.ceil((right-left)/steps[interval]);
+  const params = new URLSearchParams({instId:symbol,bar:interval,after:String(right),limit:String(limit)});
+  const response = await fetch('https://www.okx.com/api/v5/market/history-candles?' + params,{
+    signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])
+  });
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  const result = await response.json();
+  if (result.code !== '0') throw new Error(result.msg || result.code);
+  const rows = parseCandles(result.data).filter(candle => candle[0] >= left && candle[0] < right);
+  cache.set(key,rows);
+  if (cache.size > 100) cache.delete(cache.keys().next().value);
+  return rows;
+}
+function updateChartControls() {
+  const disabled = !candles.length || currentView.loading;
+  for (const id of ['older','newer','reset-chart']) $(id).disabled = disabled;
+}
+function describeCandles(view) {
+  if (!candles.length) {
+    showStatus('OKX 未返回该时间窗口内的行情，可尝试切换 K 线周期。',true);
+    return;
+  }
+  const missing = [view.entry,view.exit].filter(event =>
+    event.at >= view.left && event.at < view.right && !candles.some(c => c[0] === event.at));
+  const span = time(candles[0][0]) + ' 至 ' + time(candles.at(-1)[0]);
+  const message = candles.length + ' 根 K 线 · ' + span + (view.offline ? ' · 随页面保存' : ' · OKX 历史行情');
+  showStatus(message + (missing.length ? ' · 缺少' + missing.map(event => event.name).join('、') + '对应的 K 线' :
+    view.fits ? '' : ' · 可分别定位开平仓'),Boolean(missing.length));
+}
+async function load(focus='entry') {
+  focusedSide = focus;
+  clearTimeout(fillTimer);
+  request?.abort();
+  const controller = new AbortController();
+  request = controller;
+  $('tooltip').style.display='none';
+  const row = selected;
+  const [entry, exit] = eventsFor(row);
+  const step = steps[bar];
+  const fits = exit.at - entry.at <= 100*step;
+  const center = fits ? floorBar((entry.at + exit.at)/2) : focus === 'exit' ? exit.at : entry.at;
+  let right = center + 76*step;
+  const first = seedCandles.length > 0 && row.id === 1 && bar === '1m' && seedCandles.some(c => c[0] === entry.at);
+  if (first) right = seedCandles.at(-1)[0]+step;
+  const count = first ? seedCandles.length : 151;
+  const view = {left:right-count*step,right,step,entry,exit,fits,offline:first,loading:true,emptyEdges:new Set()};
+  currentView = view;
+  $('summary').textContent = row.symbol.replace('-USDT-SWAP',' / USDT 永续');
+  $('number').textContent = '#' + row.id;
+  showDirection($('side'),row);
+  formatProfit($('pnl'),row.pnl);
+  const multipleExits = row.note === '多次买卖' || row.note === (row.side==='多' ? '多次卖出' : '多次买入');
+  $('note').textContent = multipleExits ? row.note+' · 原表缺少分笔数量，平仓比例未知' :
+    row.note === '无' ? '' : row.note || '';
+  for (const [id,event] of [['entry',entry],['exit',exit]]) {
+    const label = $(id).querySelector('span');
+    label.textContent = event.action+'均价 ↗';
+    label.style.color = event.color;
+  }
+  const minutes = Math.floor((toUtc(row.end)-toUtc(row.start))/60000);
+  $('duration').textContent = (minutes>=60 ? Math.floor(minutes/60)+'小时 ' : '') + minutes%60+'分钟';
+  for (const [id,value,stamp] of [['entry',row.open,row.start],['exit',row.close,row.end]]) {
+    $(id).querySelector('b').textContent = price(value);
+    $(id).querySelector('small').textContent = stamp.replace('T',' ');
+  }
+  candles = [];
+  draw();
+  updateChartControls();
+  showStatus('正在读取 OKX 历史 K 线…');
+  try {
+    const rows = first ? seedCandles : await fetchWindow(row.symbol,bar,view.left,right,controller.signal);
+    if (currentView !== view) return;
+    candles = rows;
+    draw();
+    describeCandles(view);
+  } catch (error) {
+    if (currentView !== view) return;
+    showStatus(error.name === 'TimeoutError' ? '读取行情超时，可点击定位按钮重试。' :
+      '读取 OKX 行情失败，可点击定位按钮重试。' + (error.message ? ' ' + error.message : ''),true);
+  } finally {
+    view.loading = false;
+    if (currentView === view) updateChartControls();
+  }
+}
+async function expandHistory(direction, jump=false, requiredBars=0) {
+  const view = currentView;
+  if (!view || view.loading || !candles.length || (!jump && view.emptyEdges.has(direction))) return;
+  const earlier = direction === 'older';
+  const pageSize = Math.max(150,Math.min(300,Math.ceil(requiredBars)+24));
+  const span = pageSize*view.step;
+  const left = earlier ? view.left-span : view.right;
+  const right = earlier ? view.left : view.right+span;
+  view.loading = true;
+  updateChartControls();
+  showStatus(earlier ? '正在加载更早行情…' : '正在加载更晚行情…');
+  try {
+    const rows = await fetchWindow(selected.symbol,bar,left,right,request.signal);
+    if (currentView !== view) return;
+    if (!rows.length) {
+      view.emptyEdges.add(direction);
+      showStatus('OKX 在相邻时段未返回' + (earlier ? '更早' : '更晚') + '行情。',true);
+      return;
+    }
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    const previousSize = (view.right-view.left)/view.step;
+    const added = earlier ? (view.left-left)/view.step : 0;
+    if (earlier) view.left = left;
+    else view.right = right;
+    view.offline = false;
+    candles = earlier ? [...rows,...candles] : [...candles,...rows];
+    draw(false);
+    if (range) {
+      if (jump) {
+        const width = Math.min(Math.max(range.to-range.from,20),pageSize-1);
+        const boundary = earlier ? added : previousSize;
+        const from = earlier ? boundary-width : boundary-1;
+        scale.setVisibleLogicalRange({from,to:from+width});
+      } else {
+        scale.setVisibleLogicalRange({from:range.from+added,to:range.to+added});
+      }
+    }
+    describeCandles(view);
+  } catch (error) {
+    if (currentView !== view) return;
+    view.emptyEdges.add(direction);
+    showStatus('相邻行情读取失败，可点击更早或更晚行情重试。',true);
+  } finally {
+    view.loading = false;
+    if (currentView === view) {
+      updateChartControls();
+      scheduleVisibleFill();
+    }
+  }
+}
+function scheduleVisibleFill() {
+  clearTimeout(fillTimer);
+  const view = currentView;
+  if (!view || view.loading || !candles.length) return;
+  fillTimer = setTimeout(() => {
+    if (currentView !== view || view.loading) return;
+    const range = chart.timeScale().getVisibleLogicalRange();
+    if (!range) return;
+    const size = (view.right-view.left)/view.step;
+    const missingLeft = view.emptyEdges.has('older') ? 0 : Math.max(0,-range.from);
+    const missingRight = view.emptyEdges.has('newer') ? 0 : Math.max(0,range.to-(size-1));
+    if (Math.max(missingLeft,missingRight) <= 2) return;
+    if (missingLeft >= missingRight) expandHistory('older',false,missingLeft);
+    else expandHistory('newer',false,missingRight);
+  },90);
+}
+let renderedCandles;
+series.applyOptions({
+  autoscaleInfoProvider: original => {
+    const info = original();
+    if (!info?.priceRange) return info;
+    const visible = chart.timeScale().getVisibleRange();
+    const values = plottedMarks.filter(mark => !visible || (mark.at/1000 >= visible.from && mark.at/1000 <= visible.to))
+      .map(mark => mark.value);
+    return {...info,priceRange:{
+      minValue:Math.min(info.priceRange.minValue,...values),
+      maxValue:Math.max(info.priceRange.maxValue,...values)
+    }};
+  }
+});
+function draw(fit=true) {
+  const stamps = new Set(candles.map(candle => candle[0]));
+  const active = eventsFor(selected);
+  const neighbors = $('neighbors').checked ? grouped.get(selected.symbol)
+    .filter(row => row !== selected).flatMap(eventsFor) : [];
+  plottedMarks = [...active,...neighbors].filter(mark => stamps.has(mark.at)).sort((a,b) => a.at-b.at);
+  if (candles !== renderedCandles) {
+    const minimum = Math.min(...candles.map(candle => candle[3]),selected.open,selected.close);
+    const precision = Math.min(12,Math.max(2,4-Math.floor(Math.log10(minimum))));
+    series.applyOptions({priceFormat:{type:'price',precision,minMove:10**-precision}});
+    const data = [];
+    if (candles.length) {
+      const byTime = new Map(candles.map(candle => [candle[0],candle]));
+      for (let stamp = currentView.left; stamp < currentView.right; stamp += currentView.step) {
+        const candle = byTime.get(stamp);
+        data.push(candle ? {time:stamp/1000,open:candle[1],high:candle[2],low:candle[3],close:candle[4]} : {time:stamp/1000});
+      }
+    }
+    markerPlugin.setMarkers([]);
+    series.setData(data);
+    if (fit) {
+      chart.priceScale('right').applyOptions({autoScale:true});
+      chart.timeScale().fitContent();
+    }
+    renderedCandles = candles;
+  }
+  markerPlugin.setMarkers(plottedMarks.filter(mark => mark.id !== selected.id).map(mark => {
+
+    const isBuy = mark.buy;
+    return {time:mark.at/1000,position:isBuy?'atPriceBottom':'atPriceTop',price:mark.value,
+      color:mark.color,shape:'circle',size:.55,
+      id:mark.id+'-'+mark.name};
+  }));
+}
+chart.subscribeCrosshairMove(param => {
+  const tooltip = $('tooltip');
+  const candle = param.seriesData.get(series);
+  if (!candle || !('open' in candle)) {
+    tooltip.style.display='none';
+    return;
+  }
+  tooltip.textContent = time(param.time*1000) + ' ｜ 开 ' + price(candle.open) + '  高 ' + price(candle.high) +
+    '  低 ' + price(candle.low) + '  收 ' + price(candle.close);
+  const events = plottedMarks.filter(mark => mark.at === param.time*1000);
+  if (events.length) tooltip.textContent += ' ｜ ' + events.map(mark => '#' + mark.id + ' ' + mark.action + ' @ ' + price(mark.value)).join('，');
+  tooltip.style.display='block';
+});
+
+$('query').oninput = () => refreshList(true);
+$('neighbors').onchange = () => draw();
+$('entry').onclick = () => load();
+$('exit').onclick = () => load('exit');
+$('older').onclick = () => expandHistory('older',true);
+$('newer').onclick = () => expandHistory('newer',true);
+$('reset-chart').onclick = () => {
+  chart.priceScale('right').applyOptions({autoScale:true});
+  chart.timeScale().fitContent();
+};
+chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleVisibleFill);
+for (const button of document.querySelectorAll('[data-bar]')) {
+  button.onclick = () => {
+    document.querySelector('[data-bar][aria-pressed="true"]').setAttribute('aria-pressed','false');
+    button.setAttribute('aria-pressed','true');
+    bar=button.dataset.bar;
+    load(focusedSide);
+  };
+}
+refreshList();
+load();
+</script>
+</html>

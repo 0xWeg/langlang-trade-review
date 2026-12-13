@@ -1,0 +1,15 @@
+# Only publish the reviewed project sources.
+/*
+!/.gitignore
+!/README.md
+!/package.json
+!/src/
+/src/*
+!/src/build.mjs
+!/src/replay.html
+dist/
+node_modules/
+*.xlsx
+*.pem
+*.key
+.env*
