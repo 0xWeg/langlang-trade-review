@@ -1,4 +1,4 @@
-name: Check and publish demo
+name: Check and publish trade review
 on:
   push:
     branches: [main]
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - name: Build and verify public demo
+      - name: Build and verify public trade review
         run: |
           npm run build -- --public
           node --input-type=module <<'JS'
@@ -29,8 +29,9 @@ jobs:
           import vm from 'node:vm';
           const page = fs.readFileSync('index.html', 'utf8');
           const data = JSON.parse(page.split('type="application/json">')[1].split('</script>')[0]);
-          assert.equal(data.demo, true);
-          assert.equal(data.trades.length, 2);
+          assert.deepEqual(data.trades, JSON.parse(fs.readFileSync('src/langlang.json', 'utf8')));
+          assert.equal(data.trades.length, 4794);
+          assert.equal(new Set(data.trades.map(t => t.symbol)).size, 128);
           assert.deepEqual(data.invalid, []);
           assert.deepEqual(data.seed, []);
           for (const script of page.split('<script>').slice(1)) {

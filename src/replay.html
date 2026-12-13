@@ -137,7 +137,7 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
 <script>__LIBRARY__</script>
 <script>
 'use strict';
-const {trades, seed, invalid, demo} = JSON.parse(document.querySelector('#dataset').textContent);
+const {trades, seed, invalid} = JSON.parse(document.querySelector('#dataset').textContent);
 const $ = id => document.getElementById(id);
 const steps = {'1m':60000,'5m':300000,'15m':900000,'1H':3600000,'2H':7200000,'4H':14400000};
 const actionColors = {'开多':'#53d9af','平多':'#94baff','开空':'#ff8189','平空':'#ffcd75'};
@@ -228,7 +228,8 @@ picker.onkeydown=event=>{
 };
 window.addEventListener('resize',positionPicker);
 window.addEventListener('scroll',positionPicker);
-$('coverage').textContent = (demo ? '虚构示例 · ' : '') + chronological[0].start.slice(0,10) + ' 至 ' + chronological.at(-1).start.slice(0,10) + ' · ' + trades.length.toLocaleString() + ' 笔可标注记录 · ' + grouped.size + ' 个合约';
+$('coverage').textContent = chronological[0].start.slice(0,10) + ' 至 ' + chronological.at(-1).start.slice(0,10) + ' · ' + trades.length.toLocaleString() + ' 笔可标注记录 · ' + grouped.size + ' 个合约';
+$('excluded').parentElement.hidden = invalid.length === 0;
 $('excluded').textContent = invalid.length + ' 笔记录因时间或均价异常暂未标注';
 for (const item of invalid) {
   const row = document.createElement('li');
