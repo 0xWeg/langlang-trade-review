@@ -291,57 +291,48 @@ function paintLabels({context:ctx,mediaSize}) {
     x:chart.timeScale().timeToCoordinate(mark.at/1000),
     y:series.priceToCoordinate(mark.value)
   })).filter(({x,y})=>x!=null && y!=null && x>=0 && x<=mediaSize.width && y>=0 && y<=mediaSize.height);
-  const short = selected.side === '空';
-  if (short) {
-    ctx.save();
-    ctx.setLineDash([4,4]);
-    ctx.lineWidth=1;
-    ctx.globalAlpha=.75;
-    for (const {mark,x,y} of points) {
-      ctx.strokeStyle=mark.color;
-      ctx.beginPath();
-      ctx.moveTo(x,y);
-      ctx.lineTo(mediaSize.width,y);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  ctx.save();
+  ctx.lineJoin='round';
   for (const {mark,x,y} of points) {
-    const label = short ? mark.action+' '+price(mark.value) : mark.action;
-    const width = Math.ceil(ctx.measureText(label).width)+18;
-    const left = Math.max(2,Math.min(x-width/2,mediaSize.width-width-2));
-    const sign = mark.buy ? 1 : -1;
-    const candidates = [38,68,98,128].flatMap(distance=>[y+sign*distance,y-sign*distance]);
-    const center = candidates.find(c =>
-      c>13 && c<mediaSize.height-13 &&
-      !points.some(point=>point.x>=left-5 && point.x<=left+width+5 && Math.abs(point.y-c)<19) &&
-      !occupied.some(box => Math.abs(box.center-c)<27 && left<box.right+3 && left+width>box.left-3));
-    if (center === undefined) continue;
+    const label = mark.action+' '+price(mark.value);
+    const width = Math.ceil(ctx.measureText(label).width)+8;
+    const rightward = x<=mediaSize.width/2;
+    const sides = rightward ? [1,-1] : [-1,1];
+    const other = points.find(point=>point.mark!==mark);
+    const below = other && other.y!==y ? y>other.y : mark.buy;
+    const offsets = below ? [11,-11] : [-11,11];
+    const positions = [];
+    for (const direction of sides) {
+      const left = direction===1 ? x+6 : x-width-6;
+      if (left<1 || left+width>mediaSize.width-1) continue;
+      for (const offset of offsets) {
+        const center = y+offset;
+        if (center>=8 && center<=mediaSize.height-8) positions.push({left,center,direction});
+      }
+    }
+    const placement = positions.find(p=>!occupied.some(box =>
+      Math.abs(p.center-box.center)<17 && p.left<box.right+4 && p.left+width>box.left-4
+    )) || positions[0];
+    if (!placement) continue;
+    const {left,center,direction} = placement;
     occupied.push({left,right:left+width,center});
-    ctx.strokeStyle=mark.color;
+    const end = direction===1 ? left+width : left;
     ctx.beginPath();
-    ctx.lineWidth=1.5;
     ctx.moveTo(x,y);
-    ctx.lineTo(x,center);
+    ctx.lineTo(end,y);
+    ctx.strokeStyle='#10151a';
+    ctx.lineWidth=3.5;
     ctx.stroke();
+    ctx.strokeStyle=mark.color;
+    ctx.lineWidth=1.5;
+    ctx.stroke();
+    ctx.strokeStyle='#10151a';
+    ctx.lineWidth=3;
+    ctx.strokeText(label,left+width/2,center);
     ctx.fillStyle=mark.color;
-    ctx.beginPath();
-    ctx.roundRect(left,center-12,width,24,5);
-    ctx.fill();
-    ctx.fillStyle='#10151a';
     ctx.fillText(label,left+width/2,center);
   }
-  if (short) {
-    for (const {mark,x,y} of points) {
-      ctx.beginPath();
-      ctx.arc(x,y,4,0,Math.PI*2);
-      ctx.fillStyle=mark.color;
-      ctx.fill();
-      ctx.strokeStyle='#10151a';
-      ctx.lineWidth=1.5;
-      ctx.stroke();
-    }
-  }
+  ctx.restore();
 }
 const labelRenderer = {draw:target => target.useMediaCoordinateSpace(paintLabels)};
 const labelView = {zOrder:()=>'top',renderer:()=>labelRenderer};
