@@ -105,24 +105,36 @@ footer{padding:0 2.3vw 20px}summary{cursor:pointer}footer p,footer details{margi
   .trade{width:244px;height:64px}
 }
 
-.minimum{grid-column:1/-1;display:flex;align-items:center;gap:9px;color:#c4cad1;font-size:13px}
-#minMinutes,#amount{flex:1;min-width:0;width:70px;height:34px;padding:0 9px;background:#101216;border:1px solid #31353d;cursor:text}
-.minimum button{padding:4px;color:var(--lime);font-size:12px}
+.minimum{grid-column:1/-1;display:grid;grid-template-columns:80px minmax(0,1fr) 28px;align-items:center;gap:8px;color:#c4cad1;font-size:13px}
+.minimum button{height:36px;padding:0;color:var(--lime);font-size:12px}
 .minimum button:disabled{color:var(--muted);opacity:.6;cursor:default}
+.threshold{display:flex;align-items:center;gap:5px;height:36px;padding:0 8px;border-radius:8px;background:#101216;border:1px solid #31353d;cursor:text;color:var(--muted);font-size:12px}
+.threshold:focus-within{border-color:var(--lime)}
+.threshold input{flex:1;min-width:0;width:0;height:100%;padding:0;border:none;outline:none;color:#edf1f5;font-size:13px;cursor:text;appearance:textfield}
+.threshold input::-webkit-inner-spin-button{appearance:none}
+.threshold b{font-size:15px;font-weight:400}
+#pnlMode{display:flex;background:#101216;border:1px solid var(--line);padding:3px;height:36px;border-radius:8px}
+#pnlMode label{position:relative;flex:1;cursor:pointer}
+#pnlMode input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%}
+#pnlMode span{display:grid;place-items:center;height:100%;border-radius:5px;font-size:12px;color:var(--muted)}
+#pnlMode label:hover span{background:#252a30}
+#pnlMode input:focus-visible+span{outline:2px solid var(--lime)}
+#profitMode:checked+span{background:#193c34;color:var(--green);font-weight:600}
+#lossMode:checked+span{background:#40262d;color:var(--red);font-weight:600}
 section.empty{position:relative}
 section.empty>*{visibility:hidden}
 section.empty::after{content:"没有符合条件的交易，请调整筛选条件";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
-#pnlMode{width:83px;height:34px;padding:0 4px;font-size:12px;font-weight:600}
-#pnlMode option{color:var(--text,#edf1f5)}
-.amount-filter{gap:6px;font-size:12px}
-#amount{padding:0 5px;appearance:textfield}
-#amount::-webkit-inner-spin-button{appearance:none}
 #alignment{padding:0 20px 10px;color:#f1c995;font-size:12px}
 #alignment:empty{display:none}
 #resume{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;background:#222b21;color:var(--lime);border-color:#3b4b33}
 #resume:hover:enabled{background:#303e29}
 #resume:disabled{color:var(--muted);background:transparent;border-color:var(--line);cursor:default}
 #resumeTarget{margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:801px) and (max-width:1340px){
+  .filters{padding-inline:12px}
+  .minimum{gap:6px;grid-template-columns:76px minmax(0,1fr) 28px}
+  .threshold{padding:0 6px;gap:4px}
+}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
@@ -142,17 +154,15 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
     <label class="search"><input id="query" type="search" aria-label="开仓日期或序号" placeholder="开仓日期或序号"></label>
     <div class="minimum">
       <label for="minMinutes">最短持仓</label>
-      <input type="number" min="0" step="1" inputmode="numeric" id="minMinutes" placeholder="不限" aria-label="最短持仓（分钟）">
-      <span>分钟</span>
+      <label class="threshold"><input type="number" min="0" step="1" inputmode="numeric" id="minMinutes" placeholder="不限" aria-label="最短持仓（分钟）"><span>分钟</span></label>
       <button id="clearMinutes" disabled>清除</button>
     </div>
-    <div class="minimum amount-filter">
-      <select id="pnlMode" aria-label="盈亏筛选方向" class="up">
-        <option value="profit">盈利大于</option>
-        <option value="loss">亏损大于</option>
-      </select>
-      <input type="number" min="0" step="any" inputmode="decimal" id="amount" placeholder="不限" aria-label="盈亏金额（USDT）">
-      <span>USDT</span>
+    <div class="minimum">
+      <div id="pnlMode" role="radiogroup" aria-label="盈亏筛选方向">
+        <label><input type="radio" name="mode" id="profitMode" checked><span>盈利</span></label>
+        <label><input type="radio" name="mode" id="lossMode"><span>亏损</span></label>
+      </div>
+      <label class="threshold"><b aria-hidden="true">&gt;</b><input type="number" min="0" step="any" inputmode="decimal" id="amount" placeholder="不限" aria-label="金额大于（USDT）"><span>USDT</span></label>
       <button id="clearAmount" aria-label="清除盈亏金额" disabled>清除</button>
     </div>
   </div>
@@ -557,8 +567,7 @@ function refreshList(reset=false) {
   $('clearMinutes').disabled = !minutes.value && !minutes.validity.badInput;
   const amount = $('amount');
   amountThreshold = Number.isFinite(amount.valueAsNumber) ? Math.abs(amount.valueAsNumber) : null;
-  lossMode = $('pnlMode').value==='loss';
-  $('pnlMode').className = lossMode ? 'down' : 'up';
+  lossMode = $('lossMode').checked;
   $('clearAmount').disabled = !amount.value && !amount.validity.badInput;
   filteredRows = rows.filter(row => {
     if (!matchesThresholds(row)) return false;
