@@ -132,7 +132,7 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
 #alignment.severe::first-line{color:#ff989e}
 #resume{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;background:#222b21;color:var(--lime);border-color:#3b4b33}
 #resume:hover:enabled{background:#303e29}
-#resume:disabled{color:var(--muted);background:transparent;border-color:var(--line);cursor:default}
+#resume[hidden]{display:none}
 #resumeTarget{margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(min-width:801px) and (max-width:1340px){
   .filters{padding-inline:12px}
@@ -145,9 +145,9 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
 <aside>
   <div class="filters">
     <div class="row"><h2>交易记录</h2><span id="matching" aria-live="polite"></span></div>
-    <button id="resume" disabled>
+    <button id="resume" hidden>
       <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>
-      <span id="resumeLabel">上次浏览</span><span id="resumeTarget">暂无记录</span>
+      上次浏览<span id="resumeTarget">暂无记录</span>
     </button>
     <button id="symbol" popovertarget="contracts" aria-label="选择合约"></button>
     <div id="contracts" popover aria-label="合约列表">
@@ -611,7 +611,6 @@ function refreshList(reset=false) {
     draw(false);
   }
   layoutList();
-  updateResume();
 }
 function eventsFor(row) {
   return [
@@ -803,26 +802,23 @@ try {
     previousVisit = {row,bar:saved.bar,focus:saved.focus==='exit'?'exit':'entry'};
   }
 } catch { /* Storage may be unavailable. */ }
-function updateResume(focus=focusedSide) {
+if (previousVisit) {
   const button = $('resume');
-  button.disabled = !previousVisit;
-  if (!previousVisit) return;
+  button.hidden = false;
   const {row,bar:period} = previousVisit;
-  const restored = selected===row && bar===period && focus===previousVisit.focus && filteredRows.includes(row);
-  button.disabled = restored;
-  $('resumeLabel').textContent = restored ? '已恢复' : '上次浏览';
   const label = document.querySelector('[data-bar="'+period+'"]').textContent;
   $('resumeTarget').textContent = row.symbol.split('-')[0]+' #'+row.id+' · '+label;
-  button.title = (restored ? '已恢复 ' : '跳转到 ')+row.symbol+' · '+row.start.replace('T',' ')+' · '+label;
+  button.title = '跳转到 '+row.symbol+' · '+row.start.replace('T',' ')+' · '+label;
 }
 function rememberVisit(focus) {
-  updateResume(focus);
   const {id,symbol,start} = selected;
   try { localStorage.setItem(historyKey,JSON.stringify({id,symbol,start,bar,focus})); } catch {}
 }
 $('resume').onclick = () => {
   if (!previousVisit) return;
   const target = previousVisit;
+  previousVisit = null;
+  $('resume').hidden = true;
   if (!filteredRows.includes(target.row)) {
     if (trigger.value!==allSymbol && trigger.value!==target.row.symbol) chooseSymbol(allSymbol);
     $('query').value = '';
