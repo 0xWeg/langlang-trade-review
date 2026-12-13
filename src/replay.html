@@ -162,6 +162,7 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
     <div class="metric"><span class="muted">持仓时长</span><b id="duration"></b><small>北京时间 UTC+8</small></div>
   </div>
   <p id="note"></p>
+  <p id="marketInfo" class="muted" style="padding:0 20px 8px"></p>
   <p id="alignment" role="status"></p>
   <div class="tools"><div class="periods" role="group" aria-label="K 线周期"><button data-bar="1m" aria-pressed="true">1 分钟</button><button data-bar="5m" aria-pressed="false">5 分钟</button><button data-bar="15m" aria-pressed="false">15 分钟</button><button data-bar="1H" aria-pressed="false">1 小时</button><button data-bar="2H" aria-pressed="false">2 小时</button><button data-bar="4H" aria-pressed="false">4 小时</button></div>
 
@@ -171,7 +172,7 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
   <div class="legend"><p id="status" role="status"></p><label><input id="neighbors" type="checkbox">显示同合约其他交易</label></div>
 </section>
 </main>
-<footer><details><summary>数据来源与复盘说明</summary><p class="help">开平仓时间沿用整理表的“买入时间／卖出时间”顺序，多空沿用原表。交割单是持仓汇总，图上无法还原每次加减仓。历史行情按需从 OKX 读取。<a href="https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-candlesticks-history">OKX 历史 K 线接口</a></p>
+<footer><details><summary>数据来源与复盘说明</summary><p class="help">开平仓时间沿用整理表的“买入时间／卖出时间”顺序，多空沿用原表。交割单是持仓汇总，图上无法还原每次加减仓。优先读取 OKX 永续行情，缺失时尝试 Binance、Bybit 永续、OKX 历史逐笔成交合成及现货参考行情。不同市场价格可能有差异。<a href="https://www.okx.com/docs-v5/en/#order-book-trading-market-data-get-candlesticks-history">OKX 历史 K 线接口</a></p>
       <details class="help"><summary id="excluded"></summary><ul id="issues"></ul></details>
       <p class="credits"><a href="https://www.tradingview.com/">TradingView</a> Lightweight Charts™ · <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a></p>
     </details></footer>
@@ -575,21 +576,160 @@ function eventsFor(row) {
     return {...event,id:row.id,action,color:actionColors[action]};
   });
 }
-async function fetchWindow(symbol, interval, left, right, signal) {
-  const key = [symbol,interval,left,right].join('|');
-  if (cache.has(key)) return cache.get(key);
-  const limit = Math.ceil((right-left)/steps[interval]);
-  const params = new URLSearchParams({instId:symbol,bar:interval,after:String(right),limit:String(limit)});
-  const response = await fetch('https://www.okx.com/api/v5/market/history-candles?' + params,{
-    signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])
-  });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
+const dayMs = 86400000;
+const archiveDays = new Map();
+const tradingDay = stamp => Math.floor((stamp+beijingOffset)/dayMs)*dayMs-beijingOffset;
+async function archiveDay(symbol,day,signal) {
+  const date = time(day).slice(0,10);
+  const key = symbol+'|'+date;
+  if (archiveDays.has(key)) return archiveDays.get(key);
+  const url = 'https://www.okx.com/cdn/okex/traderecords/trades/daily/'+date.replaceAll('-','')+'/'+symbol+'-trades-'+date+'.zip';
+  const response = await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(25000)])});
+  if (!response.ok) throw new Error('历史成交文件不可用');
+  const bytes = await response.arrayBuffer();
+  // OKX daily files contain one deflated CSV with a local ZIP header.
+  const header = new DataView(bytes);
+  const start = 30+header.getUint16(26,true)+header.getUint16(28,true);
+  const length = header.getUint32(18,true);
+  if (header.getUint32(0,true)!==0x04034b50 || header.getUint16(8,true)!==8 ||
+      !length || start+length>bytes.byteLength) throw new Error('历史成交压缩格式异常');
+  const stream = new Blob([bytes]).slice(start,start+length).stream()
+    .pipeThrough(new DecompressionStream('deflate-raw')).pipeThrough(new TextDecoderStream());
+  const minutes = new Map();
+  let remainder = '';
+  function consume(line) {
+    const fields = line.split(',');
+    if (fields[0]!==symbol) return;
+    const value = Number(fields[3]);
+    const stamp = Number(fields[5]);
+    if (!Number.isFinite(stamp) || !Number.isFinite(value) || value<=0 || tradingDay(stamp)!==day) return;
+    const bucket = Math.floor(stamp/60000)*60000;
+    const row = minutes.get(bucket);
+    if (!row) minutes.set(bucket,[bucket,value,value,value,value]);
+    else {
+      row[2]=Math.max(row[2],value);
+      row[3]=Math.min(row[3],value);
+      row[4]=value;
+    }
+  }
+  for await (const chunk of stream) {
+    signal.throwIfAborted();
+    const lines = (remainder+chunk).split('\n');
+    remainder = lines.pop();
+    for (const line of lines) consume(line);
+  }
+  if (remainder) consume(remainder);
+  const result = [...minutes.values()].sort((a,b)=>a[0]-b[0]);
+  if (result.length) archiveDays.set(key,result);
+  if (archiveDays.size>10) archiveDays.delete(archiveDays.keys().next().value);
+  return result;
+}
+async function archivedCandles(symbol,interval,left,right,signal) {
+  const step = steps[interval];
+  const rows = new Map();
+  for (let day=tradingDay(left);day<right;day+=dayMs) {
+    const minutes = await archiveDay(symbol,day,signal);
+    for (const [stamp,o,h,l,c] of minutes) {
+      if (stamp<left || stamp>=right) continue;
+      const bucket = Math.floor(stamp/step)*step;
+      const row = rows.get(bucket);
+      if (!row) rows.set(bucket,[bucket,o,h,l,c]);
+      else {
+        row[2]=Math.max(row[2],h);
+        row[3]=Math.min(row[3],l);
+        row[4]=c;
+      }
+    }
+  }
+  return [...rows.values()];
+}
+const markets = [
+  {exchange:'OKX',type:'永续'},
+  {exchange:'Binance',type:'永续'},
+  {exchange:'Bybit',type:'永续'},
+  {exchange:'OKX',type:'永续 · 逐笔合成',archive:true},
+  {exchange:'OKX',type:'现货'},
+  {exchange:'Binance',type:'现货'},
+  {exchange:'Bybit',type:'现货'}
+];
+function marketLabel(market) {
+  return market.exchange+' '+market.type+(market===markets[0] || market.archive?'':'（参考行情）');
+}
+function quoteRequest(market,symbol,interval,left,right) {
+  const spot = market.type==='现货';
+  const base = symbol.split('-')[0];
+  const limit = (right-left)/steps[interval];
+  if (market.exchange==='OKX') {
+    const params = new URLSearchParams({instId:spot?base+'-USDT':symbol,bar:interval,after:right,limit});
+    return {url:'https://www.okx.com/api/v5/market/history-candles?'+params,unit:1};
+  }
+  const unit = !spot && ['LUNC','PEPE','SHIB','FLOKI','SATS'].includes(base) ? 1000 : 1;
+  const pair = (unit===1?'':'1000')+base+'USDT';
+  if (market.exchange==='Binance') {
+    const api = spot?'https://api.binance.com/api/v3':'https://fapi.binance.com/fapi/v1';
+    const params = new URLSearchParams({symbol:pair,interval:interval.toLowerCase(),startTime:left,endTime:right-1,limit});
+    return {url:api+'/klines?'+params,unit};
+  }
+  const params = new URLSearchParams({category:spot?'spot':'linear',symbol:pair,interval:steps[interval]/60000,start:left,end:right-1,limit});
+  return {url:'https://api.bybit.com/v5/market/kline?'+params,unit};
+}
+async function fetchWindow(market,symbol,interval,left,right,signal) {
+  if (market.archive) return archivedCandles(symbol,interval,left,right,signal);
+  const {url,unit} = quoteRequest(market,symbol,interval,left,right);
+  if (cache.has(url)) return cache.get(url);
+  const response = await fetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])});
+  if (!response.ok) throw new Error('HTTP '+response.status);
   const result = await response.json();
-  if (result.code !== '0') throw new Error(result.msg || result.code);
-  const rows = parseCandles(result.data).filter(candle => candle[0] >= left && candle[0] < right);
-  cache.set(key,rows);
-  if (cache.size > 100) cache.delete(cache.keys().next().value);
-  return rows;
+  let entries;
+  if (market.exchange==='OKX') {
+    entries = result.data?.filter(row=>row[8]==='1');
+  } else if (market.exchange==='Binance') {
+    entries = result;
+  } else {
+    entries = result.result?.list;
+  }
+  if (!Array.isArray(entries)) return [];
+  const rows = new Map();
+  for (const entry of entries) {
+    const stamp = Number(entry[0]);
+    if (!Number.isFinite(stamp) || stamp<left || stamp>=right || stamp%steps[interval]!==0) continue;
+    const prices = entry.slice(1,5).map(value=>Number(value)/unit);
+    if (prices.length!==4 || !prices.every(value=>Number.isFinite(value)&&value>0)) continue;
+    const [open,high,low,close] = prices;
+    if (low>Math.min(open,close) || high<Math.max(open,close)) continue;
+    rows.set(stamp,[stamp,...prices]);
+  }
+  const sorted = [...rows.values()].sort((a,b)=>a[0]-b[0]);
+  if (sorted.length) cache.set(url,sorted);
+  if (cache.size>100) cache.delete(cache.keys().next().value);
+  return sorted;
+}
+async function findHistory(view,row,interval,signal) {
+  const targets = [view.entry,view.exit].filter(mark=>mark.at>=view.left && mark.at<view.right);
+  let best = null;
+  for (const market of markets) {
+    signal.throwIfAborted();
+    showStatus('正在读取 '+marketLabel(market)+'…');
+    let rows;
+    try {
+      const day = tradingDay(view[focusedSide].at);
+      const left = market.archive ? Math.max(day,view.left) : view.left;
+      const right = market.archive ? Math.min(day+dayMs,view.right) : view.right;
+      rows = await fetchWindow(market,row.symbol,interval,left,right,signal);
+    } catch {
+      signal.throwIfAborted();
+      continue;
+    }
+    if (!rows.length) continue;
+    const matches = targets.filter(mark=>rows.some(c=>c[0]===mark.at)).length;
+    const focused = rows.some(c=>c[0]===view[focusedSide].at);
+    if (!best || matches>best.matches || (matches===best.matches && focused && !best.focused)) {
+      best = {market,rows,matches,focused};
+    }
+    if (market.archive && focused && targets.some(mark=>tradingDay(mark.at)!==tradingDay(view[focusedSide].at))) break;
+    if (matches===targets.length) break;
+  }
+  return best;
 }
 function updateChartControls() {
   const disabled = !candles.length || currentView.loading;
@@ -597,13 +737,13 @@ function updateChartControls() {
 }
 function describeCandles(view) {
   if (!candles.length) {
-    showStatus('OKX 未返回该时间窗口内的行情，可尝试切换 K 线周期。',true);
+    showStatus('当前行情源未返回该时间窗口内的行情，可尝试切换 K 线周期。',true);
     return;
   }
   const missing = [view.entry,view.exit].filter(event =>
     event.at >= view.left && event.at < view.right && !candles.some(c => c[0] === event.at));
   const span = time(candles[0][0]) + ' 至 ' + time(candles.at(-1)[0]);
-  const message = candles.length + ' 根 K 线 · ' + span + (view.offline ? ' · 随页面保存' : ' · OKX 历史行情');
+  const message = candles.length + ' 根 K 线 · ' + span + (view.offline ? ' · 随页面保存' : ' · '+marketLabel(view.market));
   showStatus(message + (missing.length ? ' · 缺少' + missing.map(event => event.name).join('、') + '对应的 K 线' :
     view.fits ? '' : ' · 可分别定位开平仓'),Boolean(missing.length));
 }
@@ -645,17 +785,28 @@ async function load(focus='entry') {
   candles = [];
   draw();
   updateChartControls();
-  showStatus('正在读取 OKX 历史 K 线…');
+  $('marketInfo').textContent = '';
   try {
-    const rows = first ? seedCandles : await fetchWindow(row.symbol,bar,view.left,right,controller.signal);
+    const result = first ? {market:markets[0],rows:seedCandles} : await findHistory(view,row,bar,controller.signal);
     if (currentView !== view) return;
-    candles = rows;
+    if (!result) {
+      showStatus('各行情源均未返回可用数据，请切换周期或点击定位重试。',true);
+      return;
+    }
+    view.market = result.market;
+    candles = result.rows;
+    if (view.market.archive) {
+      view.left = candles[0][0];
+      view.right = candles.at(-1)[0]+step;
+      view.fits = entry.at>=view.left && exit.at<view.right;
+    }
+    $('marketInfo').textContent = marketLabel(view.market) + (view.market===markets[0] || view.market.archive ? '' : ' · 与原合约成交价可能有差异');
     draw();
     describeCandles(view);
   } catch (error) {
     if (currentView !== view) return;
     showStatus(error.name === 'TimeoutError' ? '读取行情超时，可点击定位按钮重试。' :
-      '读取 OKX 行情失败，可点击定位按钮重试。' + (error.message ? ' ' + error.message : ''),true);
+      '读取行情失败，可点击定位按钮重试。' + (error.message ? ' ' + error.message : ''),true);
   } finally {
     view.loading = false;
     if (currentView === view) updateChartControls();
@@ -666,18 +817,18 @@ async function expandHistory(direction, jump=false, requiredBars=0) {
   if (!view || view.loading || !candles.length || (!jump && view.emptyEdges.has(direction))) return;
   const earlier = direction === 'older';
   const pageSize = Math.max(150,Math.min(300,Math.ceil(requiredBars)+24));
-  const span = pageSize*view.step;
+  const span = view.market.archive ? Math.min(dayMs,pageSize*view.step) : pageSize*view.step;
   const left = earlier ? view.left-span : view.right;
   const right = earlier ? view.left : view.right+span;
   view.loading = true;
   updateChartControls();
   showStatus(earlier ? '正在加载更早行情…' : '正在加载更晚行情…');
   try {
-    const rows = await fetchWindow(selected.symbol,bar,left,right,request.signal);
+    const rows = await fetchWindow(view.market,selected.symbol,bar,left,right,request.signal);
     if (currentView !== view) return;
     if (!rows.length) {
       view.emptyEdges.add(direction);
-      showStatus('OKX 在相邻时段未返回' + (earlier ? '更早' : '更晚') + '行情。',true);
+      showStatus('当前行情源在相邻时段未返回' + (earlier ? '更早' : '更晚') + '行情。',true);
       return;
     }
     const scale = chart.timeScale();
@@ -691,7 +842,7 @@ async function expandHistory(direction, jump=false, requiredBars=0) {
     draw(false);
     if (range) {
       if (jump) {
-        const width = Math.min(Math.max(range.to-range.from,20),pageSize-1);
+        const width = Math.min(Math.max(range.to-range.from,20),span/view.step-1);
         const boundary = earlier ? added : previousSize;
         const from = earlier ? boundary-width : boundary-1;
         scale.setVisibleLogicalRange({from,to:from+width});
@@ -715,7 +866,7 @@ async function expandHistory(direction, jump=false, requiredBars=0) {
 function scheduleVisibleFill() {
   clearTimeout(fillTimer);
   const view = currentView;
-  if (!view || view.loading || !candles.length) return;
+  if (!view || view.loading || !candles.length || view.market.archive) return;
   fillTimer = setTimeout(() => {
     if (currentView !== view || view.loading) return;
     const range = chart.timeScale().getVisibleLogicalRange();
