@@ -117,6 +117,8 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
 .amount-filter{gap:6px;font-size:12px}
 #amount{padding:0 5px;appearance:textfield}
 #amount::-webkit-inner-spin-button{appearance:none}
+#alignment{padding:0 20px 10px;color:#f1c995;font-size:12px}
+#alignment:empty{display:none}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
@@ -160,6 +162,7 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
     <div class="metric"><span class="muted">持仓时长</span><b id="duration"></b><small>北京时间 UTC+8</small></div>
   </div>
   <p id="note"></p>
+  <p id="alignment" role="status"></p>
   <div class="tools"><div class="periods" role="group" aria-label="K 线周期"><button data-bar="1m" aria-pressed="true">1 分钟</button><button data-bar="5m" aria-pressed="false">5 分钟</button><button data-bar="15m" aria-pressed="false">15 分钟</button><button data-bar="1H" aria-pressed="false">1 小时</button><button data-bar="2H" aria-pressed="false">2 小时</button><button data-bar="4H" aria-pressed="false">4 小时</button></div>
 
     <div class="nav"><button id="older">← 更早</button><button id="newer">更晚 →</button><button id="reset-chart">适配视图</button></div>
@@ -180,7 +183,8 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
 const {trades, seed, invalid} = JSON.parse(document.querySelector('#dataset').textContent);
 const $ = id => document.getElementById(id);
 const steps = {'1m':60000,'5m':300000,'15m':900000,'1H':3600000,'2H':7200000,'4H':14400000};
-const actionColors = {'开多':'#53d9af','平多':'#94baff','开空':'#ff8189','平空':'#ffcd75'};
+const actionColors = {'开多':'#ffcc59','平多':'#72c0ff','开空':'#ffcc59','平空':'#72c0ff'};
+const sharedColor = '#cd9aff';
 const grouped = new Map();
 for (const trade of trades) {
   if (!grouped.has(trade.symbol)) grouped.set(trade.symbol, []);
@@ -310,6 +314,47 @@ const series = chart.addSeries(tv.CandlestickSeries,{
   borderVisible:false,priceLineVisible:false,lastValueVisible:false
 });
 const markerPlugin = tv.createSeriesMarkers(series,[],{autoScale:true,zOrder:'top'});
+function candleColor(stamp) {
+  const {entry,exit} = currentView;
+  if (stamp===entry.at && stamp===exit.at) return sharedColor;
+  if (stamp===entry.at) return entry.color;
+  if (stamp===exit.at) return exit.color;
+}
+function showAlignment() {
+  const {entry,exit} = currentView;
+  const messages = [];
+  if (entry.at===exit.at && candles.some(c=>c[0]===entry.at)) {
+    messages.push('开平仓在同一根紫色 K 线上');
+  }
+  for (const mark of [entry,exit]) {
+    const c = candles.find(row=>row[0]===mark.at);
+    if (c && (mark.value<c[3] || mark.value>c[2])) {
+      messages.push(mark.action+'均价超出该根 K 线范围（'+price(c[3])+'–'+price(c[2])+'）');
+    }
+  }
+  $('alignment').textContent=messages.join(' · ');
+}
+const highlightRenderer = {
+  draw(target) {
+    if (!currentView || !candles.length) return;
+    target.useMediaCoordinateSpace(({context:ctx,mediaSize})=>{
+      const scale = chart.timeScale();
+      const width = Math.max(5,scale.options().barSpacing);
+      ctx.save();
+      ctx.globalAlpha=.12;
+      for (const stamp of new Set([currentView.entry.at,currentView.exit.at])) {
+        if (!plottedMarks.some(mark=>mark.id===selected.id && mark.at===stamp)) continue;
+        const x = scale.timeToCoordinate(stamp/1000);
+        if (x==null || x<0 || x>mediaSize.width) continue;
+        ctx.fillStyle=candleColor(stamp);
+        ctx.fillRect(x-width/2,0,width,mediaSize.height);
+      }
+      ctx.restore();
+    });
+  }
+};
+const highlightView = {zOrder:()=>'bottom',renderer:()=>highlightRenderer};
+series.attachPrimitive({paneViews:()=>[highlightView]});
 function paintLabels({context:ctx,mediaSize}) {
   const occupied = [];
   ctx.font='bold 12px "Microsoft YaHei",sans-serif';
@@ -589,7 +634,7 @@ async function load(focus='entry') {
     row.note === '无' ? '' : row.note || '';
   for (const [id,event] of [['entry',entry],['exit',exit]]) {
     const label = $(id).querySelector('span');
-    label.textContent = event.action+'均价 ↗';
+    label.textContent = event.action+'均价 · 定位 K 线';
     label.style.color = event.color;
   }
   $('duration').textContent = holdingTime(row);
@@ -712,7 +757,13 @@ function draw(fit=true) {
       const byTime = new Map(candles.map(candle => [candle[0],candle]));
       for (let stamp = currentView.left; stamp < currentView.right; stamp += currentView.step) {
         const candle = byTime.get(stamp);
-        data.push(candle ? {time:stamp/1000,open:candle[1],high:candle[2],low:candle[3],close:candle[4]} : {time:stamp/1000});
+        const item = {time:stamp/1000};
+        if (candle) {
+          Object.assign(item,{open:candle[1],high:candle[2],low:candle[3],close:candle[4]});
+          const color = candleColor(stamp);
+          if (color) Object.assign(item,{color,wickColor:color,borderColor:color});
+        }
+        data.push(item);
       }
     }
     markerPlugin.setMarkers([]);
@@ -722,6 +773,7 @@ function draw(fit=true) {
       chart.timeScale().fitContent();
     }
     renderedCandles = candles;
+    showAlignment();
   }
   markerPlugin.setMarkers(plottedMarks.filter(mark => mark.id !== selected.id).map(mark => {
 
@@ -766,8 +818,20 @@ $('clearMinutes').onclick = () => {
   $('minMinutes').focus();
 };
 $('neighbors').onchange = () => draw();
-$('entry').onclick = () => load();
-$('exit').onclick = () => load('exit');
+async function locateTrade(side) {
+  focusedSide = side;
+  const trade = selected;
+  const interval = bar;
+  if (!candles.some(c=>c[0]===currentView[side].at)) await load(side);
+  if (selected!==trade || bar!==interval || focusedSide!==side) return;
+  const stamp = currentView[side].at;
+  if (!candles.some(c=>c[0]===stamp)) return;
+  const index = (stamp-currentView.left)/currentView.step;
+  chart.priceScale('right').applyOptions({autoScale:true});
+  chart.timeScale().setVisibleLogicalRange({from:index-15,to:index+15});
+}
+$('entry').onclick = () => locateTrade('entry');
+$('exit').onclick = () => locateTrade('exit');
 $('older').onclick = () => expandHistory('older',true);
 $('newer').onclick = () => expandHistory('newer',true);
 $('reset-chart').onclick = () => {
