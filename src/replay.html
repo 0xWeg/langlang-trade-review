@@ -119,12 +119,20 @@ section.empty::after{content:"没有符合条件的交易，请调整筛选条�
 #amount::-webkit-inner-spin-button{appearance:none}
 #alignment{padding:0 20px 10px;color:#f1c995;font-size:12px}
 #alignment:empty{display:none}
+#resume{grid-column:1/-1;display:flex;align-items:center;gap:6px;padding:8px 10px;font-size:12px;background:#222b21;color:var(--lime);border-color:#3b4b33}
+#resume:hover:enabled{background:#303e29}
+#resume:disabled{color:var(--muted);background:transparent;border-color:var(--line);cursor:default}
+#resumeTarget{margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <header><div class="identity"><div class="logo" aria-hidden="true"><i></i><i></i><i></i></div><h1>浪浪交易复盘</h1></div><p id="coverage"></p></header>
 <main class="workspace">
 <aside>
   <div class="filters">
     <div class="row"><h2>交易记录</h2><span id="matching" aria-live="polite"></span></div>
+    <button id="resume" disabled>
+      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>
+      上次浏览<span id="resumeTarget">暂无记录</span>
+    </button>
     <button id="symbol" popovertarget="contracts" aria-label="选择合约"></button>
     <div id="contracts" popover aria-label="合约列表">
       <label class="search"><input type="search" id="findSymbol" placeholder="搜索合约，如 BTC" aria-label="搜索合约" autocomplete="off"></label>
@@ -747,7 +755,51 @@ function describeCandles(view) {
   showStatus(message + (missing.length ? ' · 缺少' + missing.map(event => event.name).join('、') + '对应的 K 线' :
     view.fits ? '' : ' · 可分别定位开平仓'),Boolean(missing.length));
 }
-async function load(focus='entry') {
+const historyKey = 'langlang-trade-review:last:v1';
+let previousVisit = null;
+let activeVisit = {row:selected,bar,focus:'entry'};
+try {
+  const saved = JSON.parse(localStorage.getItem(historyKey));
+  const row = saved && trades.find(t=>t.id===saved.id && t.symbol===saved.symbol && t.start===saved.start);
+  if (row && Object.hasOwn(steps,saved.bar)) {
+    previousVisit = {row,bar:saved.bar,focus:saved.focus==='exit'?'exit':'entry'};
+  }
+} catch { /* In private mode, keep navigation in memory. */ }
+function updateResume() {
+  const button = $('resume');
+  button.disabled = !previousVisit;
+  if (!previousVisit) return;
+  const {row,bar:period} = previousVisit;
+  const label = document.querySelector('[data-bar="'+period+'"]').textContent;
+  $('resumeTarget').textContent = row.symbol.split('-')[0]+' #'+row.id+' · '+label;
+  button.title = '跳转到 '+row.symbol+' · '+row.start.replace('T',' ')+' · '+label;
+}
+function rememberVisit(focus) {
+  if (activeVisit.row!==selected) previousVisit = activeVisit;
+  activeVisit = {row:selected,bar,focus};
+  updateResume();
+  const {id,symbol,start} = selected;
+  try { localStorage.setItem(historyKey,JSON.stringify({id,symbol,start,bar,focus})); } catch {}
+}
+$('resume').onclick = () => {
+  if (!previousVisit) return;
+  const target = previousVisit;
+  if (!filteredRows.includes(target.row)) {
+    if (trigger.value!==allSymbol && trigger.value!==target.row.symbol) chooseSymbol(allSymbol);
+    $('query').value = '';
+    if (!matchesThresholds(target.row)) {
+      $('minMinutes').value = '';
+      $('amount').value = '';
+    }
+    refreshList();
+  }
+  selected = target.row;
+  setPeriod(target.bar);
+  layoutList(filteredRows.indexOf(selected));
+  load(target.focus);
+};
+async function load(focus='entry',initial=false) {
+  if (!initial) rememberVisit(focus);
   focusedSide = focus;
   clearTimeout(fillTimer);
   request?.abort();
@@ -974,6 +1026,7 @@ async function locateTrade(side) {
   const trade = selected;
   const interval = bar;
   if (!candles.some(c=>c[0]===currentView[side].at)) await load(side);
+  else rememberVisit(side);
   if (selected!==trade || bar!==interval || focusedSide!==side) return;
   const stamp = currentView[side].at;
   if (!candles.some(c=>c[0]===stamp)) return;
@@ -990,15 +1043,20 @@ $('reset-chart').onclick = () => {
   chart.timeScale().fitContent();
 };
 chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleVisibleFill);
+function setPeriod(period) {
+  bar = period;
+  for (const button of document.querySelectorAll('[data-bar]')) {
+    button.setAttribute('aria-pressed',String(button.dataset.bar===bar));
+  }
+}
 for (const button of document.querySelectorAll('[data-bar]')) {
   button.onclick = () => {
-    document.querySelector('[data-bar][aria-pressed="true"]').setAttribute('aria-pressed','false');
-    button.setAttribute('aria-pressed','true');
-    bar=button.dataset.bar;
+    setPeriod(button.dataset.bar);
     load(focusedSide);
   };
 }
+updateResume();
 refreshList();
-load();
+load('entry',true);
 </script>
 </html>
