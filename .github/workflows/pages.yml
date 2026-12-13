@@ -1,0 +1,59 @@
+name: Check and publish demo
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Build and verify public demo
+        run: |
+          npm run build -- --public
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import vm from 'node:vm';
+          const page = fs.readFileSync('index.html', 'utf8');
+          const data = JSON.parse(page.split('type="application/json">')[1].split('</script>')[0]);
+          assert.equal(data.demo, true);
+          assert.equal(data.trades.length, 2);
+          assert.deepEqual(data.invalid, []);
+          assert.deepEqual(data.seed, []);
+          for (const script of page.split('<script>').slice(1)) {
+            new vm.Script(script.split('</script>')[0]);
+          }
+          JS
+          mkdir site
+          cp index.html site/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 const source = name => new URL(name, import.meta.url);
 const read = name => fs.readFileSync(source(name), 'utf8').replace(/^\uFEFF/, '');
 const readJson = name => JSON.parse(read(name));
-const local = fs.existsSync(source('trades.json'));
+const local = !process.argv.includes('--public') && fs.existsSync(source('trades.json'));
 const demo = [
   { id: 1, symbol: 'BTC-USDT-SWAP', side: '多', start: '2024-01-01T08:00:00', end: '2024-01-01T08:30:00', open: 42300, close: 42400, pnl: 10 },
   { id: 2, symbol: 'ETH-USDT-SWAP', side: '空', start: '2024-01-01T09:00:00', end: '2024-01-01T09:20:00', open: 2300, close: 2310, pnl: -10 }

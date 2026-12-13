@@ -13,3 +13,9 @@ node_modules/
 *.pem
 *.key
 .env*
+!/package-lock.json
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/pages.yml
