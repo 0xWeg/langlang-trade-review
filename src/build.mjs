@@ -21,3 +21,6 @@ const html = read('replay.html').replace('__LICENSE__',() => license)
   .replace('__LIBRARY__',() => library)
   .replace('__DATA__',() => data);
 fs.writeFileSync(source('../index.html'),html);
+const stats = trades.map(({symbol,start,end,pnl})=>({symbol,start,end,pnl}));
+const analytics = read('analytics.html').replace('__STATS__',()=>JSON.stringify(stats).replaceAll('<','\\u003c'));
+fs.writeFileSync(source('../analytics.html'),analytics);

@@ -20,3 +20,4 @@ node_modules/
 /.github/workflows/*
 !/.github/workflows/pages.yml
 !/src/langlang.json
+!/src/analytics.html

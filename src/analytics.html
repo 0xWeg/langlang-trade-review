@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>收益分析 · 浪浪交易复盘</title>
+<style>
+:root{color-scheme:dark;--line:#292e36;--muted:#9ea8b6;--lime:#c0ef79;--green:#53d9af;--red:#ff8189}
+*{box-sizing:border-box}
+body{margin:0;background:#0e1013;color:#f1f4f8;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+header,.row,.brand,.tabs,.filters{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}
+header{background:#131519;padding:0 3vw;height:68px;border-bottom:1px solid var(--line)}
+.brand{font-weight:700;font-size:19px;letter-spacing:1px}
+.logo{display:flex;align-items:center;gap:4px;transform:skew(-15deg)}
+i{background:var(--lime);width:5px;height:17px}i:nth-child(2){height:29px}i:last-child{height:22px}
+a{color:var(--lime);text-decoration:none}a:hover{text-decoration:underline}
+main{width:94%;max-width:1560px;margin:26px auto}
+h1,h2,p{margin:0}h1{font-size:25px}h2{font-size:16px}
+p,small,footer{font-size:12px;color:var(--muted)}
+.row,.filters{flex-wrap:wrap}
+.tabs,select{border:1px solid var(--line);background:#101216;border-radius:9px;padding:3px;gap:2px}
+button,select{font:inherit;font-size:13px;cursor:pointer;color:#c7ced9}
+button{border:none;padding:7px 13px;border-radius:6px;background:transparent}
+button:hover{background:#242930}button[aria-pressed=true]{background:#303e29;color:var(--lime);font-weight:600}
+select{height:38px;padding:0 10px;max-width:100%}
+section,.stats{background:#16191e;border:1px solid var(--line);border-radius:14px;margin-top:16px;padding:18px 22px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 0}
+.stats div{padding:0 24px;border-left:1px solid var(--line)}
+.stats div:first-child{border:none}
+strong{display:block;font-size:clamp(18px,1.75vw,29px);margin-top:4px;letter-spacing:-.5px}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid section{min-width:0}
+.plot{position:relative;height:246px;margin-top:16px;touch-action:pan-y}
+#curve{height:clamp(265px,32vh,410px)}
+svg{display:block;width:100%;height:100%;font:11px "Segoe UI",sans-serif;overflow:visible}
+.tip{position:absolute;top:0;background:#222831fa;border:1px solid #404955;border-radius:9px;padding:10px 13px;font-size:12px;pointer-events:none;box-shadow:0 6px 18px #0004;line-height:1.8}
+.tip b{display:block;font-size:14px}
+footer{padding:17px 2px}#range{margin-top:4px}
+@media(max-width:1000px){.grid{display:block}.stats div{padding:0 12px}}
+@media(max-width:760px){header{height:54px}.brand{font-size:16px}main{margin:14px auto}h1{font-size:21px}.stats{grid-template-columns:1fr 1fr;row-gap:16px;padding:14px 0}.stats div:nth-child(3){border:none}section{padding:14px 12px}.filters{gap:8px}button{padding:7px 9px}h2{font-size:15px}.row{gap:8px}.plot{height:220px}.stats strong{font-size:clamp(15px,4.6vw,22px)}}
+</style>
+<header><div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>浪浪交易复盘</div><a href="./index.html">← 返回复盘</a></header>
+<main>
+<div class="row"><div><h1>收益分析</h1><p id="range"></p></div>
+<div class="filters"><div class="tabs" id="years" role="group" aria-label="平仓年份"></div><select id="symbol" aria-label="合约"><option value="">全部合约</option></select></div></div>
+<div class="stats" aria-live="polite">
+<div><small>累计盈亏 · USDT</small><strong id="total"></strong></div>
+<div><small>平仓笔数</small><strong id="count"></strong></div>
+<div><small>胜率</small><strong id="rate"></strong></div>
+<div><small>单笔平均盈亏 · USDT</small><strong id="avg"></strong></div>
+</div>
+<section><div class="row"><h2>累计盈亏</h2><p>按平仓日累计 · USDT</p></div><div class="plot" id="curve" tabindex="0" aria-label="累计盈亏，左右键查看每日明细"></div></section>
+<div class="grid">
+<section><div class="row"><h2>分期盈亏</h2><div class="tabs" id="period" role="group" aria-label="统计周期"></div></div><div class="plot" id="bars" tabindex="0" aria-label="各期盈亏，左右键查看明细"></div></section>
+<section><div class="row"><h2>时段盈亏</h2><div class="tabs" id="mode" role="group" aria-label="小时分组依据"></div></div><div class="plot" id="hours" tabindex="0" aria-label="各小时盈亏，左右键查看明细"></div></section>
+</div>
+<footer>北京时间 UTC+8 · 金额单位 USDT。按平仓年份筛选，累计盈亏在所选范围内从 0 开始累加。时段图将每笔盈亏归入开仓或平仓所在小时。胜率为盈利笔数占全部平仓笔数的比例。数据取自交割单，未按 K 线重算。</footer>
+</main>
+<script id="dataset" type="application/json">__STATS__</script>
+<script>
+const trades=JSON.parse(document.getElementById('dataset').textContent);
+const $=id=>document.getElementById(id);
+const fmt=(v,d=2)=>v.toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d});
+const money=v=>(v>0?'+':'')+fmt(v);
+const tone=v=>v<0?'neg':v>0?'pos':'';
+const day=86400000;
+const stamp=s=>Date.parse(s.slice(0,10)+'T00:00:00Z');
+const date=t=>new Date(t).toISOString().slice(0,10);
+const week=t=>t-((new Date(t).getUTCDay()+6)%7)*day;
+const state={years:'全部',period:'按月',mode:'平仓'};
+function tabs(id,labels){
+  for(const label of labels){
+    const button=document.createElement('button');
+    button.textContent=label;
+    button.onclick=()=>{state[id]=label;render()};
+    $(id).append(button);
+  }
+}
+tabs('years',['全部',...new Set(trades.map(t=>t.end.slice(0,4)).sort())]);
+tabs('period',['按月','按周','按日']);
+tabs('mode',['开仓','平仓']);
+for(const s of [...new Set(trades.map(t=>t.symbol))].sort())$('symbol').add(new Option(s.split('-')[0],s));
+$('symbol').onchange=render;
+function bucket(label){return {label,value:0,count:0,wins:0}}
+function add(b,t){b.value+=t.pnl;b.count++;if(t.pnl>0)b.wins++}
+function render(){
+  for(const id in state)for(const b of $(id).children)b.setAttribute('aria-pressed',b.textContent===state[id]);
+  const rows=trades.filter(t=>(state.years==='全部'||t.end.startsWith(state.years))&&(!$('symbol').value||t.symbol===$('symbol').value));
+  const summary=bucket('');
+  const hours=Array.from({length:24},(_,i)=>bucket(String(i).padStart(2,'0')+':00'));
+  const days=new Map(),periods=new Map();
+  const from=Math.min(...rows.map(t=>stamp(t.end))),to=Math.max(...rows.map(t=>stamp(t.end)));
+  function key(t){return state.period==='按月'?date(t).slice(0,7):state.period==='按周'?date(week(t)):date(t)}
+  for(let t=from;t<=to;t+=day){
+    days.set(date(t),bucket(date(t)));
+    const k=key(t);
+    if(!periods.has(k))periods.set(k,bucket(state.period==='按周'?k+' ~ '+date(week(t)+6*day):k));
+  }
+  for(const t of rows){
+    add(summary,t);
+    add(days.get(t.end.slice(0,10)),t);
+    add(periods.get(key(stamp(t.end))),t);
+    add(hours[Number((state.mode==='开仓'?t.start:t.end).slice(11,13))],t);
+  }
+  const total=summary.value,n=summary.count;
+  $('range').textContent=n?date(from)+' 至 '+date(to)+' · 北京时间':'该年份和合约没有平仓记录';
+  $('total').textContent=n?money(total):'—';
+  $('avg').textContent=n?money(total/n):'—';
+  $('total').className=$('avg').className=tone(total);
+  $('count').textContent=fmt(n,0);
+  $('rate').textContent=n?fmt(summary.wins/n*100,1)+'%':'—';
+  let sum=0;
+  for(const b of days.values()){b.daily=b.value;sum+=b.daily;b.value=sum}
+  plot('curve',[...days.values()]);
+  plot('bars',[...periods.values()]);
+  plot('hours',n?hours:[]);
+}
+function axis(v){
+  if(Math.abs(v)>=10000)return +(v/10000).toFixed(2)+'万';
+  return +v.toPrecision(4)+'';
+}
+function plot(id,data){
+  const el=$(id),w=el.clientWidth,h=el.clientHeight,line=id==='curve';
+  el.onpointermove=el.onpointerdown=el.onkeydown=el.onpointerleave=el.onblur=null;
+  if(!data.length){el.innerHTML='<p>暂无数据</p>';return}
+  const values=data.map(d=>d.value),min=Math.min(0,...values),max=Math.max(0,...values);
+  const raw=(max-min||1)/5,unit=10**Math.floor(Math.log10(raw));
+  const step=([1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit>=raw)||10)*unit;
+  const lo=Math.floor(min/step),hi=Math.ceil(max/step)||(min<0?0:5);
+  const left=55,right=w-13,top=12,bottom=h-30,n=data.length;
+  const dx=(right-left)/(line?Math.max(n-1,1):n);
+  const x=i=>line&&n===1?(left+right)/2:left+dx*(line?i:i+.5);
+  const y=v=>top+(hi-v/step)/(hi-lo)*(bottom-top);
+  const zero=y(0);
+  let svg='<svg aria-hidden="true">';
+  for(let i=lo;i<=hi;i++){
+    const py=y(i*step);
+    svg+='<path d="M'+left+' '+py+'H'+right+'" stroke="'+(i?'#2a3039':'#515b66')+'"/><text x="'+(left-9)+'" y="'+(py+4)+'" fill="#9ea8b6" text-anchor="end">'+axis(i*step)+'</text>';
+  }
+  const hours=id==='hours';
+  const ticks=hours?((right-left)>490?12:6):Math.min(n,Math.max(2,Math.floor((right-left)/100)));
+  for(let k=0;k<ticks;k++){
+    const i=hours?k*24/ticks:ticks===1?0:Math.round(k*(n-1)/(ticks-1));
+    const label=data[i].label.slice(0,hours?2:10)+(hours?'时':'');
+    const anchor=hours||ticks===1?'middle':!k?'start':k===ticks-1?'end':'middle';
+    svg+='<text x="'+x(i)+'" y="'+(h-6)+'" fill="#9ea8b6" text-anchor="'+anchor+'">'+label+'</text>';
+  }
+  if(line){
+    const path=data.map((b,i)=>(i?'L':'M')+x(i)+' '+y(b.value)).join('');
+    svg+='<defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="#bbed78" stop-opacity=".26"/><stop offset="1" stop-color="#bbed78" stop-opacity=".02"/></linearGradient></defs>';
+    svg+='<path fill="url(#fade)" d="'+path+'L'+x(n-1)+' '+zero+'L'+x(0)+' '+zero+'Z"/><path d="'+path+'" fill="none" stroke="#c0ef79" stroke-width="2.3" stroke-linejoin="round"/><circle cx="'+x(n-1)+'" cy="'+y(values[n-1])+'" r="4" fill="#c0ef79"/>';
+  }else{
+    const width=Math.min(52,Math.max(.5,dx*.7));
+    data.forEach((b,i)=>{
+      if(!b.value)return;
+      const height=Math.max(1,Math.abs(y(b.value)-zero));
+      svg+='<rect x="'+(x(i)-width/2)+'" y="'+(b.value>0?zero-height:zero)+'" width="'+width+'" height="'+height+'" rx="'+Math.min(3,width/4)+'" fill="'+(b.value>0?'#50cba7':'#f47683')+'"/>';
+    });
+  }
+  el.innerHTML=svg+'<g visibility="hidden"><path stroke="#a9b5c1" stroke-dasharray="4 4" d="M0 '+top+'V'+bottom+'"/><circle r="4" fill="#fff" stroke="#14171a"/></g></svg><div class="tip" hidden></div>';
+  const guide=el.querySelector('g'),tip=el.querySelector('.tip');
+  let index=n-1;
+  function show(i){
+    index=Math.max(0,Math.min(n-1,i));
+    const b=data[index],px=x(index);
+    guide.setAttribute('visibility','visible');
+    guide.setAttribute('transform','translate('+px+',0)');
+    guide.lastChild.setAttribute('cy',y(b.value));
+    tip.hidden=false;
+    tip.innerHTML=b.label+(id==='hours'?' – '+b.label.slice(0,2)+':59':'')+'<b class="'+tone(b.value)+'">'+(line?'累计 ':'盈亏 ')+money(b.value)+'</b>'+
+      (line?'当日 '+money(b.daily)+'<br>':'')+b.count+' 笔'+(b.count?' · 胜率 '+fmt(b.wins/b.count*100,1)+'%':'');
+    tip.style.left=Math.max(0,px+tip.offsetWidth+16>w?px-tip.offsetWidth-12:px+12)+'px';
+  }
+  el.onpointermove=el.onpointerdown=e=>show(Math.round((e.clientX-el.getBoundingClientRect().left-left)/dx-(line?0:.5)));
+  el.onpointerleave=el.onblur=()=>{tip.hidden=true;guide.setAttribute('visibility','hidden')};
+  el.onkeydown=e=>{
+    if(e.key==='Escape')el.onblur();
+    if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(index+(e.key==='ArrowLeft'?-1:1))}
+  };
+}
+render();
+let frame;
+window.addEventListener('resize',()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(render)});
+</script>
+</html>

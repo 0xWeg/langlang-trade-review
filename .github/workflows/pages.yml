@@ -38,9 +38,13 @@ jobs:
           for (const script of page.split('<script>').slice(1)) {
             new vm.Script(script.split('</script>')[0]);
           }
+          const stats = fs.readFileSync("analytics.html","utf8");
+          const rows = JSON.parse(stats.split('type="application/json">')[1].split("</script>")[0]);
+          assert.deepEqual(rows, data.trades.map(({symbol,start,end,pnl})=>({symbol,start,end,pnl})));
+          new vm.Script(stats.split("<script>")[1].split("</script>")[0]);
           JS
           mkdir site
-          cp index.html site/
+          cp index.html analytics.html site/
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
