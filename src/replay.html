@@ -267,7 +267,7 @@ const chart = tv.createChart($('plot'), {
   layout:{background:{color:'#13161b'},textColor:'#a3b2c6',fontSize:12},
   grid:{vertLines:{color:'#23282f'},horzLines:{color:'#23282f'}},
   rightPriceScale:{borderColor:'#31363d',scaleMargins:{top:.18,bottom:.18}},
-  timeScale:{borderColor:'#31363d',timeVisible:true,secondsVisible:false,
+  timeScale:{lockVisibleTimeRangeOnResize:true,borderColor:'#31363d',timeVisible:true,secondsVisible:false,
     tickMarkFormatter:(stamp,type) => {
       const label=time(stamp*1000);
       if(type===tv.TickMarkType.Year) return label.slice(0,4);
@@ -286,17 +286,35 @@ function paintLabels({context:ctx,mediaSize}) {
   ctx.font='bold 12px "Microsoft YaHei",sans-serif';
   ctx.textAlign='center';
   ctx.textBaseline='middle';
-  for (const mark of plottedMarks) {
-    if (mark.id !== selected.id) continue;
-    const x = chart.timeScale().timeToCoordinate(mark.at/1000);
-    const y = series.priceToCoordinate(mark.value);
-    if (x == null || y == null || x < 0 || x > mediaSize.width || y < 0 || y > mediaSize.height) continue;
-    const width = Math.ceil(ctx.measureText(mark.action).width)+18;
+  const points = plottedMarks.filter(mark=>mark.id===selected.id).map(mark=>({
+    mark,
+    x:chart.timeScale().timeToCoordinate(mark.at/1000),
+    y:series.priceToCoordinate(mark.value)
+  })).filter(({x,y})=>x!=null && y!=null && x>=0 && x<=mediaSize.width && y>=0 && y<=mediaSize.height);
+  const short = selected.side === '空';
+  if (short) {
+    ctx.save();
+    ctx.setLineDash([4,4]);
+    ctx.lineWidth=1;
+    ctx.globalAlpha=.75;
+    for (const {mark,x,y} of points) {
+      ctx.strokeStyle=mark.color;
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.lineTo(mediaSize.width,y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const {mark,x,y} of points) {
+    const label = short ? mark.action+' '+price(mark.value) : mark.action;
+    const width = Math.ceil(ctx.measureText(label).width)+18;
     const left = Math.max(2,Math.min(x-width/2,mediaSize.width-width-2));
     const sign = mark.buy ? 1 : -1;
-    const candidates = [sign*38,-sign*38,sign*68,-sign*68];
-    const center = candidates.map(offset=>y+offset).find(c =>
+    const candidates = [38,68,98,128].flatMap(distance=>[y+sign*distance,y-sign*distance]);
+    const center = candidates.find(c =>
       c>13 && c<mediaSize.height-13 &&
+      !points.some(point=>point.x>=left-5 && point.x<=left+width+5 && Math.abs(point.y-c)<19) &&
       !occupied.some(box => Math.abs(box.center-c)<27 && left<box.right+3 && left+width>box.left-3));
     if (center === undefined) continue;
     occupied.push({left,right:left+width,center});
@@ -311,7 +329,18 @@ function paintLabels({context:ctx,mediaSize}) {
     ctx.roundRect(left,center-12,width,24,5);
     ctx.fill();
     ctx.fillStyle='#10151a';
-    ctx.fillText(mark.action,left+width/2,center);
+    ctx.fillText(label,left+width/2,center);
+  }
+  if (short) {
+    for (const {mark,x,y} of points) {
+      ctx.beginPath();
+      ctx.arc(x,y,4,0,Math.PI*2);
+      ctx.fillStyle=mark.color;
+      ctx.fill();
+      ctx.strokeStyle='#10151a';
+      ctx.lineWidth=1.5;
+      ctx.stroke();
+    }
   }
 }
 const labelRenderer = {draw:target => target.useMediaCoordinateSpace(paintLabels)};
